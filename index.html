@@ -10,6 +10,7 @@
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
 		<link rel="stylesheet" href="assets/css/main.css" />
+		<link rel="stylesheet" href="assets/css/tracker.css" />
 		<noscript><link rel="stylesheet" href="assets/css/noscript.css" /></noscript>
 	</head>
 	<body class="is-preload">
@@ -26,6 +27,9 @@
 							<div class="inner">
 								<h1>Sand Dunes Volleyball</h1>
 								<p>Welcome! I made this page to organize all of my tournament info in one place.</p>
+								<ul class="actions">
+									<li><a href="#hub" class="button">Enter Tournament Hub</a></li>
+								</ul>
 							</div>
 						</div>
 						<nav>
@@ -126,6 +130,12 @@
 								<a target="_blank" rel="noopener noreferrer" href="https://docs.google.com/spreadsheets/d/1u3ZZT5mZwhRcfbsgiNTlMxXIs68UKY1VPg0uhsOj4SM/edit?usp=sharing">Score sheet</a>
 							</article>
 
+						<!-- Tournament Hub -->
+							<article id="hub">
+								<h2 class="major">Tournament Hub</h2>
+								<div id="hub-root" class="hub"><p>Loading...</p></div>
+							</article>
+
 						<!-- Contact -->
 							<article id="contact">
 								<h2 class="major">Contact</h2>
@@ -150,6 +160,9 @@
 			<script src="assets/js/breakpoints.min.js"></script>
 			<script src="assets/js/util.js"></script>
 			<script src="assets/js/main.js"></script>
+			<script src="assets/js/tracker/config.js"></script>
+			<script src="assets/js/tracker/logic.js"></script>
+			<script src="assets/js/tracker/tracker.js"></script>
 
 		    <script>
 		        document.querySelectorAll('.thumbnail').forEach(function(thumbnail) {
