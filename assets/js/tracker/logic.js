@@ -1,0 +1,455 @@
+/*
+ * Tournament Hub: core logic
+ *
+ * Pure functions only (no DOM, no network), so they can be tested in Node and
+ * reused in the browser. Loads as window.TrackerLogic in the browser and as a
+ * CommonJS module in Node.
+ *
+ * Format: 20 teams, 4 pools of 5, round robin to 21 (win by 2, no cap).
+ * Top 3 per pool -> winners bracket (pool winners get a bye), bottom 2 per
+ * pool -> losers bracket. Both brackets single elimination to 21, no cap.
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) {
+    module.exports = factory();
+  } else {
+    root.TrackerLogic = factory();
+  }
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  var WIN_SCORE = 21;
+
+  // ---------------------------------------------------------------------
+  // Score validation
+  // ---------------------------------------------------------------------
+
+  /**
+   * A final score is valid only if the winner has exactly
+   * max(21, loser + 2). Returns { valid, reason?, winner? ('a' | 'b') }.
+   */
+  function validateScore(a, b) {
+    if (!Number.isInteger(a) || !Number.isInteger(b)) {
+      return { valid: false, reason: 'Scores must be whole numbers.' };
+    }
+    if (a < 0 || b < 0) {
+      return { valid: false, reason: 'Scores cannot be negative.' };
+    }
+    if (a === b) {
+      return { valid: false, reason: 'A game cannot end in a tie.' };
+    }
+    var hi = Math.max(a, b);
+    var lo = Math.min(a, b);
+    var expected = Math.max(WIN_SCORE, lo + 2);
+    if (hi < WIN_SCORE) {
+      return { valid: false, reason: 'The winning team must reach ' + WIN_SCORE + '.' };
+    }
+    if (hi - lo < 2) {
+      return { valid: false, reason: 'The winning team must win by 2.' };
+    }
+    if (hi !== expected) {
+      return {
+        valid: false,
+        reason: 'The game should have ended at ' + expected + '-' + lo + '.'
+      };
+    }
+    return { valid: true, winner: a > b ? 'a' : 'b' };
+  }
+
+  function hasScore(m) {
+    return Number.isInteger(m.scoreA) && Number.isInteger(m.scoreB);
+  }
+
+  // ---------------------------------------------------------------------
+  // Pool standings and tiebreakers
+  // ---------------------------------------------------------------------
+
+  /**
+   * Rank one pool.
+   *
+   * teamIds: ids of the teams in the pool.
+   * matches: [{ teamA, teamB, scoreA, scoreB }]; unplayed games have null scores.
+   * opts.manualOrder: { teamId: number } used only to settle ties the rules
+   *   cannot break (lower number ranks higher).
+   *
+   * Tiebreakers, for teams tied on wins:
+   *   - two teams: head-to-head result
+   *   - three or more: point differential counting only games among the tied
+   *     teams. If that splits the group, the rules are applied again to any
+   *     teams still tied (head-to-head for two, a new mini-table for three+).
+   *   - still tied: flagged for a manual decision by the host.
+   */
+  function poolStandings(teamIds, matches, opts) {
+    opts = opts || {};
+    var manual = opts.manualOrder || {};
+
+    var stats = {};
+    teamIds.forEach(function (id) {
+      stats[id] = { teamId: id, w: 0, l: 0, pf: 0, pa: 0, diff: 0, played: 0 };
+    });
+
+    var finals = matches.filter(hasScore);
+    finals.forEach(function (m) {
+      var A = stats[m.teamA];
+      var B = stats[m.teamB];
+      if (!A || !B) throw new Error('Match references a team outside this pool.');
+      A.pf += m.scoreA; A.pa += m.scoreB;
+      B.pf += m.scoreB; B.pa += m.scoreA;
+      A.played++; B.played++;
+      if (m.scoreA > m.scoreB) { A.w++; B.l++; } else { B.w++; A.l++; }
+    });
+    teamIds.forEach(function (id) { stats[id].diff = stats[id].pf - stats[id].pa; });
+
+    var complete = matches.length > 0 && finals.length === matches.length;
+    var out = [];
+    var unresolved = [];
+
+    function headToHead(x, y) {
+      for (var i = 0; i < finals.length; i++) {
+        var g = finals[i];
+        if ((g.teamA === x && g.teamB === y) || (g.teamA === y && g.teamB === x)) return g;
+      }
+      return null;
+    }
+
+    function settleManually(ids) {
+      var allSet = ids.every(function (id) { return Number.isFinite(manual[id]); });
+      var distinct = new Set(ids.map(function (id) { return manual[id]; })).size === ids.length;
+      if (allSet && distinct) {
+        ids.slice().sort(function (p, q) { return manual[p] - manual[q]; })
+          .forEach(function (id) { out.push({ teamId: id, tiebreak: 'manual' }); });
+      } else {
+        ids.forEach(function (id) { out.push({ teamId: id, tiebreak: 'unresolved' }); });
+        unresolved.push(ids.slice());
+      }
+    }
+
+    function groupConsecutive(ids, keyFn) {
+      var groups = [];
+      ids.forEach(function (id) {
+        var last = groups[groups.length - 1];
+        if (last && keyFn(last[0]) === keyFn(id)) last.push(id); else groups.push([id]);
+      });
+      return groups;
+    }
+
+    function resolve(ids, via) {
+      if (ids.length === 1) {
+        out.push({ teamId: ids[0], tiebreak: via });
+        return;
+      }
+      if (ids.length === 2) {
+        var g = headToHead(ids[0], ids[1]);
+        if (!g) { settleManually(ids); return; }
+        var firstWon = (g.teamA === ids[0]) === (g.scoreA > g.scoreB);
+        var winner = firstWon ? ids[0] : ids[1];
+        var loser = firstWon ? ids[1] : ids[0];
+        out.push({ teamId: winner, tiebreak: 'head-to-head' });
+        out.push({ teamId: loser, tiebreak: 'head-to-head' });
+        return;
+      }
+      // Three or more: point differential among the tied teams only.
+      var mini = {};
+      ids.forEach(function (id) { mini[id] = 0; });
+      finals.forEach(function (g) {
+        if (mini[g.teamA] !== undefined && mini[g.teamB] !== undefined) {
+          mini[g.teamA] += g.scoreA - g.scoreB;
+          mini[g.teamB] += g.scoreB - g.scoreA;
+        }
+      });
+      var sorted = ids.slice().sort(function (p, q) { return mini[q] - mini[p]; });
+      var groups = groupConsecutive(sorted, function (id) { return mini[id]; });
+      if (groups.length === 1) { settleManually(ids); return; }
+      groups.forEach(function (grp) {
+        resolve(grp, 'point differential among tied teams');
+      });
+    }
+
+    // Group by wins (descending), then resolve each group.
+    var byWins = teamIds.slice().sort(function (p, q) { return stats[q].w - stats[p].w; });
+    groupConsecutive(byWins, function (id) { return stats[id].w; })
+      .forEach(function (grp) { resolve(grp, null); });
+
+    var rows = out.map(function (r, i) {
+      return Object.assign({ rank: i + 1 }, stats[r.teamId], { tiebreak: r.tiebreak });
+    });
+
+    return {
+      rows: rows,
+      complete: complete,
+      provisional: !complete,
+      unresolvedGroups: complete ? unresolved : [],
+      needsManual: complete && unresolved.length > 0
+    };
+  }
+
+  // ---------------------------------------------------------------------
+  // Cross-pool ranking (for bracket seeding)
+  // ---------------------------------------------------------------------
+
+  /**
+   * Rank teams that finished the same place in different pools:
+   * wins, then total pool point differential, then fewest points allowed,
+   * then a manual decision.
+   * entries: [{ teamId, pool, w, diff, pa }]
+   */
+  function crossPoolRank(entries, opts) {
+    var manual = (opts && opts.manualOrder) || {};
+    var sorted = entries.slice().sort(function (a, b) {
+      return (b.w - a.w) || (b.diff - a.diff) || (a.pa - b.pa);
+    });
+    var key = function (e) { return e.w + '|' + e.diff + '|' + e.pa; };
+
+    var groups = [];
+    sorted.forEach(function (e) {
+      var last = groups[groups.length - 1];
+      if (last && key(last[0]) === key(e)) last.push(e); else groups.push([e]);
+    });
+
+    var ranked = [];
+    var unresolved = [];
+    groups.forEach(function (grp) {
+      if (grp.length === 1) { ranked.push(grp[0]); return; }
+      var allSet = grp.every(function (e) { return Number.isFinite(manual[e.teamId]); });
+      var distinct = new Set(grp.map(function (e) { return manual[e.teamId]; })).size === grp.length;
+      if (allSet && distinct) {
+        grp.slice().sort(function (p, q) { return manual[p.teamId] - manual[q.teamId]; })
+          .forEach(function (e) { ranked.push(e); });
+      } else {
+        grp.forEach(function (e) { ranked.push(e); });
+        unresolved.push(grp.map(function (e) { return e.teamId; }));
+      }
+    });
+
+    return { ranked: ranked, unresolvedGroups: unresolved, needsManual: unresolved.length > 0 };
+  }
+
+  /**
+   * Turn finished pools into bracket seeds.
+   *
+   * poolResults: { A: poolStandings(...), B: ..., C: ..., D: ... }
+   * Winners seeds 1-4 = pool winners, 5-8 = runners-up, 9-12 = third place.
+   * Losers seeds 1-4 = fourth place, 5-8 = fifth place.
+   *
+   * Returns { ready: true, winnersSeeds, losersSeeds, poolOf } or
+   * { ready: false, blockers: [...] } when a pool is unfinished or a tie
+   * needs the host's decision.
+   */
+  function seedBrackets(poolResults, opts) {
+    var pools = Object.keys(poolResults).sort();
+    var blockers = [];
+    pools.forEach(function (p) {
+      var r = poolResults[p];
+      if (!r.complete) blockers.push({ type: 'pool-incomplete', pool: p });
+      else if (r.needsManual) blockers.push({ type: 'pool-tie', pool: p, groups: r.unresolvedGroups });
+    });
+    if (blockers.length) return { ready: false, blockers: blockers };
+
+    var poolOf = {};
+    var seeds = {};
+    for (var place = 1; place <= 5; place++) {
+      var entries = pools.map(function (p) {
+        var row = poolResults[p].rows[place - 1];
+        poolOf[row.teamId] = p;
+        return { teamId: row.teamId, pool: p, w: row.w, diff: row.diff, pa: row.pa };
+      });
+      var res = crossPoolRank(entries, opts);
+      if (res.needsManual) {
+        res.unresolvedGroups.forEach(function (g) {
+          blockers.push({ type: 'cross-pool-tie', place: place, teams: g });
+        });
+      }
+      seeds[place] = res.ranked.map(function (e) { return e.teamId; });
+    }
+    if (blockers.length) return { ready: false, blockers: blockers };
+
+    return {
+      ready: true,
+      winnersSeeds: [].concat(seeds[1], seeds[2], seeds[3]),
+      losersSeeds: [].concat(seeds[4], seeds[5]),
+      poolOf: poolOf
+    };
+  }
+
+  // ---------------------------------------------------------------------
+  // Brackets
+  // ---------------------------------------------------------------------
+
+  // Standard 12-team layout with 4 byes. Seeds 1-4 skip round 1.
+  var WINNERS_TEMPLATE = [
+    { id: 'W-R1-1', round: 1, a: { seed: 5 }, b: { seed: 12 } },
+    { id: 'W-R1-2', round: 1, a: { seed: 6 }, b: { seed: 11 } },
+    { id: 'W-R1-3', round: 1, a: { seed: 7 }, b: { seed: 10 } },
+    { id: 'W-R1-4', round: 1, a: { seed: 8 }, b: { seed: 9 } },
+    { id: 'W-QF-1', round: 2, a: { seed: 1 }, b: { winnerOf: 'W-R1-4' } },
+    { id: 'W-QF-2', round: 2, a: { seed: 4 }, b: { winnerOf: 'W-R1-1' } },
+    { id: 'W-QF-3', round: 2, a: { seed: 2 }, b: { winnerOf: 'W-R1-3' } },
+    { id: 'W-QF-4', round: 2, a: { seed: 3 }, b: { winnerOf: 'W-R1-2' } },
+    { id: 'W-SF-1', round: 3, a: { winnerOf: 'W-QF-1' }, b: { winnerOf: 'W-QF-2' } },
+    { id: 'W-SF-2', round: 3, a: { winnerOf: 'W-QF-3' }, b: { winnerOf: 'W-QF-4' } },
+    { id: 'W-F', round: 4, a: { winnerOf: 'W-SF-1' }, b: { winnerOf: 'W-SF-2' } }
+  ];
+
+  // Standard 8-team layout, no byes.
+  var LOSERS_TEMPLATE = [
+    { id: 'L-QF-1', round: 1, a: { seed: 1 }, b: { seed: 8 } },
+    { id: 'L-QF-2', round: 1, a: { seed: 4 }, b: { seed: 5 } },
+    { id: 'L-QF-3', round: 1, a: { seed: 2 }, b: { seed: 7 } },
+    { id: 'L-QF-4', round: 1, a: { seed: 3 }, b: { seed: 6 } },
+    { id: 'L-SF-1', round: 2, a: { winnerOf: 'L-QF-1' }, b: { winnerOf: 'L-QF-2' } },
+    { id: 'L-SF-2', round: 2, a: { winnerOf: 'L-QF-3' }, b: { winnerOf: 'L-QF-4' } },
+    { id: 'L-F', round: 3, a: { winnerOf: 'L-SF-1' }, b: { winnerOf: 'L-SF-2' } }
+  ];
+
+  function bracketTemplate(kind) {
+    var t = kind === 'winners' ? WINNERS_TEMPLATE : kind === 'losers' ? LOSERS_TEMPLATE : null;
+    if (!t) throw new Error('Unknown bracket kind: ' + kind);
+    return t;
+  }
+
+  /**
+   * Swap lower-seeded teams between first-round games so that two teams from
+   * the same pool do not meet in round 1, where possible. Deterministic:
+   * tries the nearest game first.
+   * pairs: [[teamA, teamB], ...]; poolOf: { teamId: poolName }
+   */
+  function avoidRematches(pairs, poolOf) {
+    var out = pairs.map(function (p) { return p.slice(); });
+    for (var i = 0; i < out.length; i++) {
+      if (poolOf[out[i][0]] !== poolOf[out[i][1]]) continue;
+      var order = out.map(function (_, j) { return j; })
+        .filter(function (j) { return j !== i; })
+        .sort(function (x, y) { return (Math.abs(x - i) - Math.abs(y - i)) || (x - y); });
+      for (var k = 0; k < order.length; k++) {
+        var j = order[k];
+        var okI = poolOf[out[i][0]] !== poolOf[out[j][1]];
+        var okJ = poolOf[out[j][0]] !== poolOf[out[i][1]];
+        if (okI && okJ) {
+          var tmp = out[i][1];
+          out[i][1] = out[j][1];
+          out[j][1] = tmp;
+          break;
+        }
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Place seeded teams into a bracket. Games where both sides are seeds
+   * (winners round 1, losers quarterfinals) get the same-pool swap rule.
+   */
+  function buildBracket(kind, seedTeams, poolOf) {
+    var template = bracketTemplate(kind);
+    var expected = kind === 'winners' ? 12 : 8;
+    if (seedTeams.length !== expected) {
+      throw new Error(kind + ' bracket needs ' + expected + ' seeds, got ' + seedTeams.length + '.');
+    }
+    var firstRoundGames = template.filter(function (g) { return g.a.seed && g.b.seed; });
+    var pairs = firstRoundGames.map(function (g) {
+      return [seedTeams[g.a.seed - 1], seedTeams[g.b.seed - 1]];
+    });
+    var arranged = avoidRematches(pairs, poolOf || {});
+    var firstRound = {};
+    firstRoundGames.forEach(function (g, i) { firstRound[g.id] = arranged[i]; });
+    return { kind: kind, games: template, seedTeams: seedTeams, firstRound: firstRound };
+  }
+
+  function sideLabel(side) {
+    return side.seed ? 'Seed ' + side.seed : 'Winner of ' + side.winnerOf;
+  }
+
+  /**
+   * Work out who plays whom from standings and entered scores. Nothing about
+   * advancement is stored: edit a score and the bracket recomputes.
+   * results: { gameId: { scoreA, scoreB } }
+   */
+  function resolveBracket(bracket, results) {
+    var byId = {};
+    var out = [];
+    bracket.games.forEach(function (t) {
+      var fr = bracket.firstRound[t.id];
+      function teamFor(side, idx) {
+        if (fr) return fr[idx];
+        if (side.seed) return bracket.seedTeams[side.seed - 1];
+        if (side.winnerOf) return byId[side.winnerOf].winner;
+        return null;
+      }
+      var g = {
+        id: t.id,
+        round: t.round,
+        teamA: teamFor(t.a, 0),
+        teamB: teamFor(t.b, 1),
+        labelA: sideLabel(t.a),
+        labelB: sideLabel(t.b),
+        scoreA: null,
+        scoreB: null,
+        winner: null,
+        status: 'waiting'
+      };
+      if (g.teamA && g.teamB) {
+        g.status = 'ready';
+        var r = results && results[t.id];
+        if (r && Number.isInteger(r.scoreA) && Number.isInteger(r.scoreB) && r.scoreA !== r.scoreB) {
+          g.scoreA = r.scoreA;
+          g.scoreB = r.scoreB;
+          g.winner = r.scoreA > r.scoreB ? g.teamA : g.teamB;
+          g.status = 'final';
+        }
+      }
+      byId[t.id] = g;
+      out.push(g);
+    });
+    return out;
+  }
+
+  /**
+   * A bracket score cannot be edited once a game that depends on it has been
+   * scored (only the host can override).
+   */
+  function isGameLocked(bracket, resolvedGames, gameId) {
+    var status = {};
+    resolvedGames.forEach(function (g) { status[g.id] = g.status; });
+    return bracket.games.some(function (t) {
+      return (t.a.winnerOf === gameId || t.b.winnerOf === gameId) && status[t.id] === 'final';
+    });
+  }
+
+  // ---------------------------------------------------------------------
+  // Pool schedule
+  // ---------------------------------------------------------------------
+
+  // 10 games, every pair once, and no team plays two games in a row. Numbers
+  // are positions in the pool's team list (1-5).
+  var POOL_GAME_ORDER = [
+    [1, 2], [3, 4], [1, 5], [2, 3], [4, 5],
+    [1, 3], [2, 4], [3, 5], [1, 4], [2, 5]
+  ];
+
+  function generatePoolSchedule(teamIds, court) {
+    if (teamIds.length !== 5) throw new Error('A pool needs exactly 5 teams.');
+    return POOL_GAME_ORDER.map(function (pair, i) {
+      return {
+        gameNumber: i + 1,
+        court: court,
+        teamA: teamIds[pair[0] - 1],
+        teamB: teamIds[pair[1] - 1]
+      };
+    });
+  }
+
+  return {
+    WIN_SCORE: WIN_SCORE,
+    validateScore: validateScore,
+    poolStandings: poolStandings,
+    crossPoolRank: crossPoolRank,
+    seedBrackets: seedBrackets,
+    bracketTemplate: bracketTemplate,
+    avoidRematches: avoidRematches,
+    buildBracket: buildBracket,
+    resolveBracket: resolveBracket,
+    isGameLocked: isGameLocked,
+    generatePoolSchedule: generatePoolSchedule,
+    POOL_GAME_ORDER: POOL_GAME_ORDER
+  };
+});

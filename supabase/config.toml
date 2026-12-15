@@ -1,0 +1,8 @@
+# Minimal Supabase config so the GitHub integration recognizes this folder.
+# Nothing secret belongs in this file (the repo is public).
+project_id = "pnsadsigzhqmnjlcynrq"
+
+[db]
+# Only used for local development; match your project's Postgres version
+# (Dashboard > Settings > Infrastructure) if you ever run `supabase start`.
+major_version = 17
