@@ -547,7 +547,7 @@
   function renderPool(p) {
     var ms = D.poolMatches[p];
     var court = (ms[0] && ms[0].court) || POOLS.indexOf(p) + 1;
-    var html = '<h3>Pool ' + p + ' · Court ' + court + '</h3>' + standingsTable(p);
+    var html = '<h3>Pool ' + p + ' · Court ' + court + '</h3>' + standingsTable(p) + courtStatus(p);
     var st = D.standings[p];
     if (st.needsManual) {
       html += '<div class="hub-notice"><span>This pool has a tie the rules cannot break. The host will decide.</span></div>';
