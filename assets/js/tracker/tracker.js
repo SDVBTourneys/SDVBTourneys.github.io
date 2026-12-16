@@ -17,7 +17,7 @@
   var POLL_MS = 8000;
   var RETRY_MS = 10000;
   var POOLS = ['A', 'B', 'C', 'D'];
-  var KEYS = { team: 'sdvb_team', code: 'sdvb_code', queue: 'sdvb_queue' };
+  var KEYS = { team: 'sdvb_team', code: 'sdvb_code', queue: 'sdvb_queue', skip: 'sdvb_team_skip' };
 
   var state = {
     open: false,
@@ -29,6 +29,8 @@
     manual: { pool: {}, cross: {} },
     view: 'home',
     entry: null,
+    picker: null,
+    askTeam: false,
     unlock: { code: '', busy: false, message: '', bad: false },
     notices: [],
     queue: [],
@@ -159,6 +161,7 @@
       if (state.myTeam && !state.teams.some(function (t) { return t.id === state.myTeam; })) {
         state.myTeam = null;
       }
+      maybeAskTeam();
       afterData(changed);
     }, function () {
       state.loading = false;
@@ -378,7 +381,11 @@
   }
 
   function nextGameCard() {
-    if (!state.myTeam) return '';
+    if (!state.myTeam) {
+      return state.view === 'home'
+        ? '<p class="hub-muted hub-pick-hint">Playing today? <button type="button" class="hub-link" data-act="tab" data-view="team">Choose your team in My team</button> to see your next game.</p>'
+        : '';
+    }
     var gv = nextGameFor(state.myTeam);
     var html = '<div class="hub-panel hub-next"><h3>Your next game</h3>';
     if (!gv) {
@@ -409,16 +416,69 @@
       '</div>';
   }
 
-  function teamPicker() {
-    var opts = '<option value="">Pick your team…</option>';
-    state.teams.slice().sort(function (a, b) { return a.name.localeCompare(b.name); }).forEach(function (t) {
-      opts += '<option value="' + esc(t.id) + '"' + (t.id === state.myTeam ? ' selected' : '') + '>' + esc(t.name) + '</option>';
+  // ------------------------------------------------------------ your team
+  //
+  // The team is chosen in a pop-up: on the first QR scan, or from My team.
+  // It is only changed from My team.
+
+  // A first-time QR visitor (no team yet, not skipped for this tournament).
+  function maybeAskTeam() {
+    if (!state.askTeam || !state.tournament || !state.teams.length) return;
+    state.askTeam = false;
+    if (state.myTeam || lsGet(KEYS.skip) === state.tournament.id || state.entry) return;
+    openPicker(true);
+  }
+
+  function openPicker(firstVisit) {
+    state.picker = { firstVisit: !!firstVisit };
+    renderModal();
+  }
+
+  function closePicker() {
+    // Closing the first-visit pop-up without choosing means "just watching":
+    // don't ask again on later scans. My team can still set a team.
+    if (state.picker && state.picker.firstVisit && state.tournament) lsSet(KEYS.skip, state.tournament.id);
+    state.picker = null;
+    var wasDeferred = state.deferred;
+    state.deferred = false;
+    renderModal();
+    if (wasDeferred) render();
+  }
+
+  function chooseTeam(id) {
+    state.myTeam = id;
+    lsSet(KEYS.team, id);
+    state.picker = null;
+    state.deferred = false;
+    renderModal();
+    render();
+  }
+
+  function pickerHtml() {
+    var p = state.picker;
+    var html = '<div class="hub-modal-card hub-picker">' +
+      '<button type="button" class="hub-modal-close" data-act="picker-close" aria-label="Close"><span class="fa fa-times" aria-hidden="true"></span></button>' +
+      '<h3 id="hub-modal-title">Which team are you?</h3>' +
+      '<p class="hub-muted hub-modal-sub">' + (p.firstVisit
+        ? 'Welcome! Pick your team to see your next game and spot your games at a glance. ' +
+          '<button type="button" class="hub-link hub-picker-skip" data-act="picker-close">Just watching? Skip this</button>'
+        : 'Tap your team below.') + '</p>';
+    POOLS.forEach(function (pool) {
+      var ts = state.teams.filter(function (t) { return t.pool === pool; })
+        .sort(function (a, b) { return (a.slot || 0) - (b.slot || 0) || a.name.localeCompare(b.name); });
+      if (!ts.length) return;
+      html += '<div class="hub-picker-pool"><h4>Pool ' + pool + '</h4><div class="hub-picker-teams">';
+      ts.forEach(function (t) {
+        html += '<button type="button" class="hub-picker-team' + (t.id === state.myTeam ? ' is-current' : '') +
+          '" data-act="pick-team" data-id="' + esc(t.id) + '">' + esc(t.name) + '</button>';
+      });
+      html += '</div></div>';
     });
-    return '<div class="hub-pick"><select id="hub-team" class="hub-select" aria-label="Pick your team">' + opts + '</select></div>';
+    return html + '</div>';
   }
 
   function renderHome() {
-    var html = champions() + teamPicker() + nextGameCard() + '<div class="hub-grid">';
+    var html = champions() + nextGameCard() + '<div class="hub-grid">';
     POOLS.forEach(function (p) {
       var court = (D.poolMatches[p][0] && D.poolMatches[p][0].court) || POOLS.indexOf(p) + 1;
       html += '<div class="hub-panel"><h3>Pool ' + p + ' · Court ' + court + '</h3>' + standingsTable(p) +
@@ -518,13 +578,16 @@
   }
 
   function renderTeam() {
-    var html = teamPicker();
-    if (!state.myTeam) return html + '<p class="hub-muted">Pick your team to see your games and results in one place.</p>';
-    var team = D.teamById[state.myTeam];
-    if (!team) return html;
+    var html = '';
+    var team = state.myTeam && D.teamById[state.myTeam];
+    if (!team) {
+      return '<div class="hub-panel"><h3>My team</h3><p class="hub-muted">Pick your team to see your next game and all your results in one place.</p>' +
+        '<button type="button" class="hub-btn hub-btn-score" data-act="picker-open">Choose your team</button></div>';
+    }
     var row = null;
     (D.standings[team.pool] ? D.standings[team.pool].rows : []).forEach(function (r) { if (r.teamId === team.id) row = r; });
     html += '<div class="hub-panel"><h3>' + esc(team.name) + '</h3>' +
+      '<p class="hub-change-team">Not you? <button type="button" class="hub-link" data-act="picker-open">Click here to re-select your team.</button></p>' +
       '<p>Pool ' + esc(team.pool) + (row ? ' · currently #' + row.rank + ' (' + row.w + '-' + row.l + ', ' + (row.diff > 0 ? '+' : '') + row.diff + ')' : '') + '</p></div>';
     html += nextGameCard();
     html += '<h3>Pool games</h3><div class="hub-games">';
@@ -563,17 +626,17 @@
     document.body.appendChild(modal);
     modal.addEventListener('click', function (ev) {
       ev.stopPropagation();
-      if (ev.target === modal) { closeEntry(); return; }
+      if (ev.target === modal) { closeModal(); return; }
       onClick(ev);
     });
     modal.addEventListener('input', onInput);
     modal.addEventListener('keydown', onKeydown);
     // Escape closes the pop-up only, not the hub card behind it.
     window.addEventListener('keyup', function (ev) {
-      if (state.entry && (ev.key === 'Escape' || ev.keyCode === 27)) {
+      if ((state.entry || state.picker) && (ev.key === 'Escape' || ev.keyCode === 27)) {
         ev.stopImmediatePropagation();
         ev.stopPropagation();
-        closeEntry();
+        closeModal();
       }
     }, true);
     return modal;
@@ -581,6 +644,12 @@
 
   function renderModal() {
     var e = state.entry;
+    if (!e && state.picker) {
+      ensureModal().innerHTML = pickerHtml();
+      modal.hidden = false;
+      document.documentElement.classList.add('hub-modal-open');
+      return;
+    }
     if (!e) {
       if (modal) { modal.hidden = true; modal.innerHTML = ''; }
       document.documentElement.classList.remove('hub-modal-open');
@@ -662,6 +731,10 @@
     renderModal();
     var el = document.getElementById('hub-sa');
     if (el) { el.focus(); el.select(); }
+  }
+
+  function closeModal() {
+    if (state.entry) closeEntry(); else if (state.picker) closePicker();
   }
 
   function closeEntry() {
@@ -759,8 +832,10 @@
     var code = '';
     try { code = decodeURIComponent(m[1].replace(/\+/g, ' ')).trim(); } catch (e) { code = ''; }
     if (code) {
+      if (lsGet(KEYS.code) !== code) notice('Score entry is unlocked on this phone.', false);
       lsSet(KEYS.code, code);
-      notice('Score entry is unlocked on this phone.', false);
+      state.askTeam = true;
+      state.view = 'home';
     }
     if (window.history && window.history.replaceState) {
       var rest = window.location.search.replace(/([?&])code=[^&#]*&?/, '$1').replace(/[?&]$/, '');
@@ -836,6 +911,12 @@
       saveEntry();
     } else if (act === 'unlock') {
       unlock();
+    } else if (act === 'picker-open') {
+      openPicker(false);
+    } else if (act === 'picker-close') {
+      closePicker();
+    } else if (act === 'pick-team') {
+      chooseTeam(btn.getAttribute('data-id'));
     } else if (act === 'retry') {
       flushQueue();
     } else if (act === 'refresh') {
@@ -860,14 +941,6 @@
     updateEntryUI();
   }
 
-  function onChange(ev) {
-    if (ev.target.id === 'hub-team') {
-      state.myTeam = ev.target.value || null;
-      if (state.myTeam) lsSet(KEYS.team, state.myTeam); else lsDel(KEYS.team);
-      render();
-    }
-  }
-
   function onKeydown(ev) {
     if (ev.key !== 'Enter') return;
     if (ev.target.id === 'hub-unlock-code') { ev.preventDefault(); unlock(); return; }
@@ -886,7 +959,6 @@
       listening = true;
       root.addEventListener('click', onClick);
       root.addEventListener('input', onInput);
-      root.addEventListener('change', onChange);
       root.addEventListener('keydown', onKeydown);
       window.addEventListener('online', function () { if (state.open) { flushQueue(); refresh(); } });
       document.addEventListener('visibilitychange', function () {
@@ -912,6 +984,7 @@
     clearInterval(pollTimer);
     clearInterval(retryTimer);
     state.entry = null;
+    state.picker = null;
     state.deferred = false;
     renderModal();
   }
