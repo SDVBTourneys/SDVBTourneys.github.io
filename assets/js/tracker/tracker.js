@@ -477,11 +477,28 @@
     return html + '</div>';
   }
 
+  // What is happening on a pool's court: the first two unscored games, in
+  // schedule order. Courts play their games in order, so the first unscored
+  // game is the one on court now.
+  function courtStatus(p) {
+    var ms = D.poolMatches[p] || [];
+    if (!ms.length) return '';
+    var open = ms.filter(function (m) { return !hasScore(m); });
+    if (!open.length) return '<div class="hub-court is-done">Pool play is done on this court.</div>';
+    var line = function (label, m) {
+      var mine = state.myTeam && (m.team_a === state.myTeam || m.team_b === state.myTeam);
+      return '<div class="hub-court-row' + (mine ? ' is-mine' : '') + '"><span class="hub-court-label">' + label + '</span>' +
+        '<span class="hub-court-no">#' + m.game_number + '</span>' +
+        '<span class="hub-court-teams">' + esc(teamName(m.team_a)) + ' <span class="hub-muted">vs</span> ' + esc(teamName(m.team_b)) + '</span></div>';
+    };
+    return '<div class="hub-court">' + line('Now', open[0]) + (open[1] ? line('Next', open[1]) : '') + '</div>';
+  }
+
   function renderHome() {
     var html = champions() + nextGameCard() + '<div class="hub-grid">';
     POOLS.forEach(function (p) {
       var court = (D.poolMatches[p][0] && D.poolMatches[p][0].court) || POOLS.indexOf(p) + 1;
-      html += '<div class="hub-panel"><h3>Pool ' + p + ' · Court ' + court + '</h3>' + standingsTable(p) +
+      html += '<div class="hub-panel"><h3>Pool ' + p + ' · Court ' + court + '</h3>' + standingsTable(p) + courtStatus(p) +
         '<button type="button" class="hub-btn" data-act="tab" data-view="' + p + '">Games &amp; scores</button></div>';
     });
     html += '</div><p class="hub-legend">Green marks teams moving to the winners bracket (top 3, pool winners get a bye). ' +

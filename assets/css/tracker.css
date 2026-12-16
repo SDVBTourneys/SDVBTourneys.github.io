@@ -245,3 +245,14 @@ html.hub-modal-open, html.hub-modal-open body { overflow: hidden; }
 /* Testing-only box on the host page */
 .hub-test { margin-top: 0.9em; padding: 0.7em 0.9em; border: 1px dashed #c9962b; border-radius: 6px; background: #2a261b; }
 .hub-test p { margin-bottom: 0.6em; }
+
+/* Court status on each pool card (Home): now playing and up next */
+.hub-court { margin: 0.2em 0 0.8em; padding: 0.45em 0.6em; border-radius: 6px; background: #1c2125; border: 1px solid #353c42; font-size: 0.9em; }
+.hub-court.is-done { color: #c4cacf; }
+.hub-court-row { display: flex; align-items: baseline; gap: 0.5em; line-height: 1.5; min-width: 0; }
+.hub-court-row + .hub-court-row { color: #c4cacf; }
+.hub-court-label { flex: none; width: 2.6em; font-size: 0.8em; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; color: #9aa3a9; }
+.hub-court-row:first-child .hub-court-label { color: #6fcf97; }
+.hub-court-no { flex: none; color: #9aa3a9; font-weight: 700; }
+.hub-court-teams { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.hub-court-row.is-mine .hub-court-teams { color: #bfe0ff; }
