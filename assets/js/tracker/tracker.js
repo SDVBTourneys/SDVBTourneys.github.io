@@ -126,7 +126,7 @@
     });
   }
 
-  var MATCH_COLS = 'id,stage,pool,game_number,court,bracket_game,feeds_into,team_a,team_b,score_a,score_b,is_forfeit,edit_count';
+  var MATCH_COLS = 'id,stage,pool,swiss_round,game_number,court,bracket_game,feeds_into,team_a,team_b,score_a,score_b,is_forfeit,edit_count';
 
   // Each check reads only the current tournament row. Its data_version goes up
   // whenever a team, match or tie decision changes, so the full data is
@@ -148,7 +148,7 @@
         var q = 'tournament_id=eq.' + t.id;
         var needTeams = versioned || !state.teams.length || state.polls % 12 === 0;
         var jobs = [
-          api('/rest/v1/matches?' + q + '&select=' + MATCH_COLS),
+          api('/rest/v1/matches?' + q + '&select=*').then(function (rows) { return rows.map(pickCols); }),
           api('/rest/v1/manual_order?' + q + '&select=scope,team_id,order_no')
         ];
         if (needTeams) jobs.push(api('/rest/v1/teams?' + q + '&select=id,name,players,pool,slot'));
@@ -294,20 +294,23 @@
       teams: state.teams,
       matches: matches,
       manual: state.manual,
-      poolsFinalized: !!(state.tournament && state.tournament.pools_finalized)
+      poolsFinalized: !!(state.tournament && state.tournament.pools_finalized),
+      format: state.tournament && state.tournament.format
     });
   }
 
+  function isSwiss() { return !!D && D.format === 'swiss'; }
+
   // A pool game, or a resolved bracket game, as one uniform shape for display.
   function gameView(m) {
-    if (m.stage === 'pool') {
+    if (m.stage === 'pool' || m.stage === 'swiss') {
       return { id: m.id, title: 'Game ' + m.game_number, teamA: m.team_a, teamB: m.team_b,
         labelA: '', labelB: '', scoreA: m.score_a, scoreB: m.score_b, row: m, status: hasScore(m) ? 'final' : 'ready' };
     }
     var g = null;
     (D.bracketGames[m.stage] || []).forEach(function (x) { if (x.id === m.bracket_game) g = x; });
     if (!g) return null;
-    var tpl = L.bracketTemplate(m.stage).filter(function (x) { return x.id === g.id; })[0];
+    var tpl = D.templates[m.stage].filter(function (x) { return x.id === g.id; })[0];
     return { id: m.id, title: gameTitle(g.id), teamA: g.teamA, teamB: g.teamB, labelA: slotLabel(tpl.a), labelB: slotLabel(tpl.b),
       scoreA: g.scoreA, scoreB: g.scoreB, row: m, status: g.status, bracketId: g.id, kind: m.stage };
   }
@@ -316,6 +319,10 @@
     var t = state.tournament;
     if (t.locked || !t.entry_open) return 'Score entry is closed.';
     if (gv.row.stage === 'pool') return t.pools_finalized ? 'Pool play is finalized.' : null;
+    if (gv.row.stage === 'swiss') {
+      if (t.pools_finalized) return 'The Swiss rounds are finalized.';
+      return gv.row.swiss_round < D.swiss.currentRound ? 'Round closed. Ask the host to change it.' : null;
+    }
     if (gv.status === 'waiting') return 'Waiting on earlier games.';
     if (L.isGameLocked(D.brackets[gv.kind], D.bracketGames[gv.kind], gv.bracketId)) {
       return 'Locked: the next game has a score.';
@@ -356,7 +363,7 @@
 
   function banner() {
     var t = state.tournament;
-    var label = { setup: 'Setting up', pool_play: 'Pool play', playoffs: 'Playoffs', complete: 'Final results' }[t.status] || t.status;
+    var label = { setup: 'Setting up', pool_play: isSwiss() ? 'Swiss rounds' : 'Pool play', playoffs: 'Playoffs', complete: 'Final results' }[t.status] || t.status;
     if (t.locked) label = 'Final results';
     return '<div class="hub-banner">' + esc(t.name) + ' · ' + label + '</div>';
   }
@@ -379,7 +386,7 @@
     var i;
     var t = D.teamById[teamId];
     if (!t) return null;
-    var ms = D.poolMatches[t.pool] || [];
+    var ms = isSwiss() ? D.swiss.games : (D.poolMatches[t.pool] || []);
     for (i = 0; i < ms.length; i++) {
       if (!hasScore(ms[i]) && (ms[i].team_a === teamId || ms[i].team_b === teamId)) return gameView(ms[i]);
     }
@@ -396,6 +403,7 @@
 
   // Pool games: "Game 1 · Pool A · Court 3". Playoffs: just the round.
   function nextGameLabel(gv) {
+    if (gv.row.stage === 'swiss') return 'Round ' + gv.row.swiss_round + ' · Game ' + gv.row.game_number + (gv.row.court ? ' · Court ' + gv.row.court : '');
     if (gv.row.stage !== 'pool') return roundName(gv.bracketId);
     return 'Game ' + gv.row.game_number + ' · Pool ' + gv.row.pool + (gv.row.court ? ' · Court ' + gv.row.court : '');
   }
@@ -483,6 +491,14 @@
         ? 'Welcome! Pick your team to see your next game and spot your games at a glance. ' +
           '<button type="button" class="hub-link hub-picker-skip" data-act="picker-close">Just watching? Skip this</button>'
         : 'Tap your team below.') + '</p>';
+    if (isSwiss()) {
+      html += '<div class="hub-picker-teams">';
+      state.teams.slice().sort(function (a, b) { return a.name.localeCompare(b.name); }).forEach(function (t) {
+        html += '<button type="button" class="hub-picker-team' + (t.id === state.myTeam ? ' is-current' : '') +
+          '" data-act="pick-team" data-id="' + esc(t.id) + '">' + esc(t.name) + '</button>';
+      });
+      return html + '</div></div>';
+    }
     POOLS.forEach(function (pool) {
       var ts = state.teams.filter(function (t) { return t.pool === pool; })
         .sort(function (a, b) { return (a.slot || 0) - (b.slot || 0) || a.name.localeCompare(b.name); });
@@ -515,6 +531,7 @@
   }
 
   function renderHome() {
+    if (isSwiss()) return renderSwissHome();
     var html = champions() + nextGameCard() + '<div class="hub-grid">';
     POOLS.forEach(function (p) {
       var court = (D.poolMatches[p][0] && D.poolMatches[p][0].court) || POOLS.indexOf(p) + 1;
@@ -550,7 +567,7 @@
     } else if (!scored) {
       act = '<span class="hub-why">' + esc(why) + '</span>';
     }
-    var no = label !== undefined ? label : (m.stage === 'pool' ? '#' + m.game_number : '');
+    var no = label !== undefined ? label : (m.stage === 'pool' || m.stage === 'swiss' ? '#' + m.game_number : '');
     return '<div class="hub-game' + (mine ? ' is-mine' : '') + (scored ? ' is-final' : '') + (!why ? ' is-open' : '') + '" data-mid="' + esc(m.id) + '">' +
       '<div class="hub-game-no">' + esc(no) + '</div>' +
       '<div class="hub-game-teams">' +
@@ -575,12 +592,85 @@
     return html + '</div>';
   }
 
+  // ------------------------------------------------------------------ Swiss
+
+  function swissTable() {
+    var st = D.swiss.standings;
+    if (!st.rows.length) return '<p class="hub-muted">The teams have not been set up yet.</p>';
+    var html = '<table class="hub-table hub-swiss-table"><thead><tr><th>#</th><th>Team</th><th class="num">W-L</th>' +
+      '<th class="num" title="Buchholz: the total wins of every team you have played">Buch.</th><th class="num">Diff</th></tr></thead><tbody>';
+    st.rows.forEach(function (r) {
+      var cls = (r.status === 'winners' ? 'hub-adv-w' : r.status === 'losers' ? 'hub-adv-l' : '') + (r.teamId === state.myTeam ? ' is-mine' : '');
+      var tag = r.status === 'winners' ? '<span class="hub-tag is-ok">Winners</span>' : r.status === 'losers' ? '<span class="hub-tag">Losers</span>' : '';
+      html += '<tr class="' + cls + '"><td>' + r.rank + '</td><td class="hub-team">' + esc(teamName(r.teamId)) + tag +
+        tiebreakTag(r, st.complete) + '</td><td class="num">' + record(r) + '</td><td class="num">' + r.buchholz +
+        '</td><td class="num">' + signed(r.diff) + '</td></tr>';
+    });
+    return html + '</tbody></table>';
+  }
+
+  var SWISS_LEGEND = 'Teams that reach 3 wins play in the winners bracket; teams that reach 3 losses play in the losers bracket. ' +
+    'Ranked by wins, then Buchholz (Buch.: the total wins of every team you have played), then point difference.';
+
+  // The round being played, court by court.
+  function swissNow() {
+    var sw = D.swiss;
+    if (!sw.currentRound) return '<p class="hub-muted">Round 1 has not been drawn yet.</p>';
+    var cur = sw.rounds[sw.rounds.length - 1];
+    var played = cur.games.filter(hasScore).length;
+    var html = '<p class="hub-muted">' + played + ' of ' + cur.games.length + ' games played</p>';
+    if (sw.finished) return html + '<div class="hub-court is-done">The Swiss rounds are done.</div>';
+    if (sw.currentDone) return html + '<div class="hub-court is-done">Round ' + sw.currentRound + ' is done. The host draws round ' + sw.nextRound + ' next.</div>';
+    html += '<div class="hub-court">';
+    for (var c = 1; c <= L.SWISS.courts; c++) {
+      var open = cur.games.filter(function (m) { return m.court === c && !hasScore(m); });
+      if (!open.length) continue;
+      var m = open[0];
+      var mine = state.myTeam && (m.team_a === state.myTeam || m.team_b === state.myTeam);
+      html += '<div class="hub-court-row' + (mine ? ' is-mine' : '') + '"><span class="hub-court-label">Ct ' + c + '</span>' +
+        '<span class="hub-court-no">#' + m.game_number + '</span>' +
+        '<span class="hub-court-teams">' + esc(teamName(m.team_a)) + ' <span class="hub-muted">vs</span> ' + esc(teamName(m.team_b)) + '</span></div>';
+    }
+    return html + '</div>';
+  }
+
+  function renderSwissHome() {
+    var sw = D.swiss;
+    var html = champions() + nextGameCard();
+    if (sw.currentRound && !state.tournament.pools_finalized) {
+      html += '<div class="hub-panel"><h3>Round ' + sw.currentRound + ' · On court now</h3>' + swissNow() + '</div>';
+    }
+    html += '<div class="hub-panel"><h3>Standings</h3>' + swissTable() +
+      '<p class="hub-legend">' + SWISS_LEGEND + '</p>' +
+      '<button type="button" class="hub-btn" data-act="tab" data-view="swiss">All rounds &amp; scores</button></div>';
+    return html;
+  }
+
+  function renderSwiss() {
+    var sw = D.swiss;
+    var html = '<h3>Standings</h3>' + swissTable() + '<p class="hub-legend">' + SWISS_LEGEND + '</p>';
+    if (sw.standings.needsManual) {
+      html += '<div class="hub-notice"><span>Some teams are tied on every number. The host will decide their seeds.</span></div>';
+    }
+    if (!sw.rounds.length) return html + '<p class="hub-muted">Round 1 has not been drawn yet.</p>';
+    sw.rounds.slice().reverse().forEach(function (r) {
+      html += '<h3>Round ' + r.round + '</h3><div class="hub-games">';
+      r.games.forEach(function (m) { html += gameRow(m); });
+      html += '</div>';
+    });
+    return html;
+  }
+
   function renderBrackets() {
     var t = state.tournament;
     var html = '';
     if (!t.pools_finalized) {
-      html += '<div class="hub-panel"><p>The brackets are set once pool play is finished and the host finalizes the pools. ' +
-        'The top 3 teams in each pool play in the winners bracket (pool winners get a bye); the other two play in the losers bracket.</p></div>';
+      html += '<div class="hub-panel"><p>' + (isSwiss()
+        ? 'The brackets are set once the Swiss rounds are finished and the host finalizes them. ' +
+          'The 8 teams that reach 3 wins play in the winners bracket; the 8 that reach 3 losses play in the losers bracket.'
+        : 'The brackets are set once pool play is finished and the host finalizes the pools. ' +
+          'The top 3 teams in each pool play in the winners bracket (pool winners get a bye); the other two play in the losers bracket.') +
+        '</p></div>';
       return html;
     }
     if (!D.seeds || !D.seeds.ready) {
@@ -604,7 +694,7 @@
   // Columns of template games, in tree order, each game grouped with the
   // sibling that feeds the same next game.
   function treeColumns(kind) {
-    var tpl = L.bracketTemplate(kind);
+    var tpl = D.templates[kind];
     var byId = {};
     var rounds = 0;
     tpl.forEach(function (g) { byId[g.id] = g; rounds = Math.max(rounds, g.round); });
@@ -673,7 +763,7 @@
   function bracketTree(kind) {
     var w = kind === 'winners';
     var cols = treeColumns(kind);
-    var titles = ROUND_TITLES[kind];
+    var titles = ROUND_TITLES[kind].slice(-cols.length);
     var start = bracketStart(kind, cols);
     var last = Math.max(0, cols.length - 2);
     var step = state.anim.step && state.anim.step.kind === kind ? (state.anim.step.dir > 0 ? ' is-step-next' : ' is-step-prev') : '';
@@ -716,23 +806,35 @@
         '<button type="button" class="hub-btn hub-btn-score" data-act="picker-open">Choose your team</button></div>';
     }
     var row = null;
-    (D.standings[team.pool] ? D.standings[team.pool].rows : []).forEach(function (r) { if (r.teamId === team.id) row = r; });
+    var rows = isSwiss() ? D.swiss.standings.rows : (D.standings[team.pool] ? D.standings[team.pool].rows : []);
+    rows.forEach(function (r) { if (r.teamId === team.id) row = r; });
     // The team's own header: the biggest thing on the tab.
     html += '<div class="hub-panel hub-me">' +
       '<div class="hub-me-label">My team</div>' +
       '<h2 class="hub-me-name">' + esc(team.name) + '</h2>' +
       '<dl class="hub-me-stats">' +
-        '<div><dt>Pool</dt><dd>' + esc(team.pool) + '</dd></div>' +
+        (isSwiss() ? '' : '<div><dt>Pool</dt><dd>' + esc(team.pool) + '</dd></div>') +
         (row ? '<div><dt>Place</dt><dd>#' + row.rank + '</dd></div>' +
           '<div><dt>Record</dt><dd>' + record(row) + '</dd></div>' +
+          (isSwiss() ? '<div><dt title="Buchholz">Buch.</dt><dd>' + row.buchholz + '</dd></div>' : '') +
           '<div><dt>Diff</dt><dd>' + signed(row.diff) + '</dd></div>' : '') +
       '</dl>' +
       '<p class="hub-change-team">Not you? <button type="button" class="hub-link" data-act="picker-open">Change team</button></p></div>';
     html += nextGameCard();
-    html += '<h3>Pool games</h3><div class="hub-games">';
-    (D.poolMatches[team.pool] || []).forEach(function (m) {
-      if (m.team_a === team.id || m.team_b === team.id) html += gameRow(m);
-    });
+    if (isSwiss()) {
+      if (row && row.status !== 'alive') {
+        html += '<p class="hub-legend">' + (row.status === 'winners' ? 'Reached 3 wins: plays in the winners bracket.' : 'Reached 3 losses: plays in the losers bracket.') + '</p>';
+      }
+      html += '<h3>Swiss games</h3><div class="hub-games">';
+      D.swiss.games.forEach(function (m) {
+        if (m.team_a === team.id || m.team_b === team.id) html += gameRow(m, 'R' + m.swiss_round);
+      });
+    } else {
+      html += '<h3>Pool games</h3><div class="hub-games">';
+      (D.poolMatches[team.pool] || []).forEach(function (m) {
+        if (m.team_a === team.id || m.team_b === team.id) html += gameRow(m);
+      });
+    }
     html += '</div>';
     var any = false;
     ['winners', 'losers'].forEach(function (kind) {
@@ -799,7 +901,7 @@
     if (!gv) { state.entry = null; renderModal(); return; }
     var a = esc(e.nameA);
     var b = esc(e.nameB);
-    var label = gv.row.stage === 'pool' ? nextGameLabel(gv) : gameTitle(gv.bracketId);
+    var label = gv.row.stage === 'pool' || gv.row.stage === 'swiss' ? nextGameLabel(gv) : gameTitle(gv.bracketId);
     ensureModal().innerHTML = '<div class="hub-modal-card" id="hub-entry">' +
       '<button type="button" class="hub-modal-close" data-act="cancel" aria-label="Close"><span class="fa fa-times" aria-hidden="true"></span></button>' +
       '<h3 id="hub-modal-title">' + (gv.scoreA !== null ? 'Edit score' : 'Enter score') + '</h3>' +
@@ -1032,7 +1134,11 @@
     html += navHtml() + unlockPanel();
     var dir = state.anim.view;
     html += '<div class="hub-view' + (dir ? (dir > 0 ? ' is-enter-next' : ' is-enter-prev') : '') + '">';
+    // A view left over from a tournament of the other format.
+    if (isSwiss() && POOLS.indexOf(state.view) >= 0) state.view = 'swiss';
+    if (!isSwiss() && state.view === 'swiss') state.view = defaultPool();
     if (state.view === 'home') html += renderHome();
+    else if (state.view === 'swiss') html += renderSwiss();
     else if (POOLS.indexOf(state.view) >= 0) html += renderPool(state.view);
     else if (state.view === 'brackets') html += renderBrackets();
     else html += renderTeam();
@@ -1090,8 +1196,13 @@
   var phoneMq = window.matchMedia ? window.matchMedia('(max-width: 736px)') : { matches: false };
   var tabbar = null;
 
+  function sections() {
+    if (!isSwiss()) return SECTIONS;
+    return SECTIONS.map(function (it) { return it[0] === 'pools' ? ['swiss', 'Swiss', it[2]] : it; });
+  }
+
   function sectionIndex(view) {
-    if (POOLS.indexOf(view) >= 0) return 1;
+    if (POOLS.indexOf(view) >= 0 || view === 'swiss') return 1;
     for (var i = 0; i < SECTIONS.length; i++) if (SECTIONS[i][0] === view) return i;
     return 0;
   }
@@ -1103,7 +1214,7 @@
     var from = state.anim.seg === null ? cur : state.anim.seg;
     var html = '<div class="hub-seg' + (withIcons ? ' has-icons' : '') + '">' +
       '<span class="hub-seg-thumb" aria-hidden="true" style="--i:' + from + '"' + (from !== cur ? ' data-to="' + cur + '"' : '') + '></span>';
-    SECTIONS.forEach(function (it, i) {
+    sections().forEach(function (it, i) {
       var on = i === cur;
       html += '<button type="button" class="hub-seg-item' + (on ? ' is-active' : '') + '" data-act="tab" data-view="' + it[0] + '"' +
         (on ? ' aria-current="page"' : '') + '>' +
@@ -1183,7 +1294,7 @@
   }
 
   function goTo(view) {
-    if (view === 'pools') view = POOLS.indexOf(state.view) >= 0 ? state.view : defaultPool();
+    if (view === 'pools') view = isSwiss() ? 'swiss' : POOLS.indexOf(state.view) >= 0 ? state.view : defaultPool();
     if (view === state.view) return;
     if (POOLS.indexOf(view) >= 0) state.lastPool = view;
     var fromSec = sectionIndex(state.view);

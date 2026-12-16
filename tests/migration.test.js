@@ -47,3 +47,22 @@ test('migration contains no obvious secrets', () => {
   assert.ok(!/service_role/i.test(sql.replace(/--.*$/gm, '')), 'no service_role key in code');
   assert.ok(!/eyJ[A-Za-z0-9_-]{20,}/.test(sql), 'no JWT-looking strings');
 });
+
+test('Swiss migration: bracket games match the Swiss templates', () => {
+  const swissFile = fs.readdirSync(dir).find((f) => /swiss_format\.sql$/.test(f));
+  const swissSql = fs.readFileSync(path.join(dir, swissFile), 'utf8');
+  // The Swiss VALUES list comes first in finalize_pools.
+  const block = swissSql.slice(swissSql.indexOf("if v_t.format = 'swiss'"), swissSql.indexOf('  else\n    select count(*)'));
+  const rows = {};
+  const re = /\('([WL]-[A-Z0-9-]+)',\s*'(winners|losers)',\s*(null|'[^']+')\)/g;
+  let m;
+  while ((m = re.exec(block))) rows[m[1]] = { stage: m[2], feedsInto: m[3] === 'null' ? null : m[3].replace(/'/g, '') };
+  const js = {};
+  for (const kind of ['winners', 'losers']) {
+    const t = L.bracketTemplate(kind, 'swiss');
+    t.forEach((g) => { js[g.id] = { stage: kind, feedsInto: null }; });
+    t.forEach((g) => [g.a, g.b].forEach((s) => { if (s.winnerOf) js[s.winnerOf].feedsInto = g.id; }));
+  }
+  assert.equal(Object.keys(rows).length, 14);
+  assert.deepEqual(rows, js);
+});
