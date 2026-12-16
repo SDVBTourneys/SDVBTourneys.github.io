@@ -222,3 +222,15 @@ html.hub-modal-open, html.hub-modal-open body { overflow: hidden; }
 .hub-change-team { font-size: 0.85em; color: #c4cacf; margin-top: -0.3em; }
 .hub-change-team .hub-link, .hub-pick-hint .hub-link { font-size: 1em; color: #bfe0ff; }
 .hub-pick-hint { margin-bottom: 1em; }
+
+/* Checkboxes inside their label (host page). The template only draws a box
+   for "checkbox + label", so these were invisible; show the real checkbox. */
+.hub label > input[type="checkbox"] {
+  -moz-appearance: auto; -webkit-appearance: checkbox; appearance: auto;
+  display: inline-block; float: none; opacity: 1; z-index: auto; position: static;
+  width: 1.15em; height: 1.15em; margin: 0 0.6em 0 0; vertical-align: middle; accent-color: #6fcf97; cursor: pointer;
+}
+.hub label:has(> input[type="checkbox"]) {
+  display: inline-flex; align-items: center; margin: 0.25em 0; cursor: pointer;
+  text-transform: none; letter-spacing: 0.02em; font-size: 0.95em; font-weight: 600; color: #fff;
+}

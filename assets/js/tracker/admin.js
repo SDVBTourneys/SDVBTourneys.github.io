@@ -244,6 +244,25 @@
     return '<option value="' + esc(value) + '"' + (selected ? ' selected' : '') + '>' + esc(label) + '</option>';
   }
 
+  // ---- Test teams (same names as supabase/test-data/placeholder-teams.sql)
+
+  var TEST_TEAMS = {
+    A: ['Ross & Rachel', 'Jim & Pam', 'Homer & Marge', 'Jack & Rose', 'Noah & Allie'],
+    B: ['Shrek & Fiona', 'Aladdin & Jasmine', 'Barbie & Ken', 'Mickey & Minnie', 'Fred & Wilma'],
+    C: ['Mulder & Scully', 'Carrie & Big', 'Leslie & Ben', 'Peter & Lois', 'Bella & Edward'],
+    D: ['Danny & Sandy', 'Bonnie & Clyde', 'Beyoncé & Jay-Z', 'Johnny & June', 'Sonny & Cher']
+  };
+
+  function testTeamRows(tournamentId) {
+    var rows = [];
+    POOLS.forEach(function (p) {
+      TEST_TEAMS[p].forEach(function (name, i) {
+        rows.push({ tournament_id: tournamentId, name: name, pool: p, slot: i + 1 });
+      });
+    });
+    return rows;
+  }
+
   // ---- Overview
 
   function overviewView() {
@@ -276,11 +295,19 @@
         '<button type="button" data-act="set-code">Set event code</button></div>';
 
       html += qrPanel();
+
+      html += '<div class="hub-panel"><h3>Delete tournament</h3>' +
+        '<p class="hub-muted">Deletes "' + esc(t.name) + '" for good: its teams, games, scores and event code. This cannot be undone.' +
+        (t.is_current ? ' It is the tournament shown on the site, so the Tournament Hub will show "No tournament is active" until you show another one.' : '') +
+        '</p>' +
+        confirmOr('tournament-delete', 'Delete this tournament', 'This permanently deletes "' + t.name + '" and everything in it.', true) +
+        '</div>';
     } else {
       html += '<div class="hub-panel"><p>There is no tournament yet. Create one below.</p></div>';
     }
     html += '<div class="hub-panel"><h3>New tournament</h3>' +
       '<input id="new-name" type="text" placeholder="Name, e.g. Len\'s Bday Tournament" style="margin-bottom:0.6em">' +
+      '<p><label><input id="new-test-teams" type="checkbox"> Fill it with the 20 test teams (5 per pool), for testing</label></p>' +
       '<button type="button" data-act="new-tournament">Create tournament</button></div>';
     return html;
   }
@@ -703,10 +730,24 @@
       case 'new-tournament': {
         var nn = val('new-name').trim();
         if (!nn) { flash('Give the tournament a name.', true); render(); break; }
+        var withTeams = !!($('new-test-teams') && $('new-test-teams').checked);
         act(function () {
           return request('/rest/v1/tournaments', 'POST', { name: nn, status: 'setup' }, { Prefer: 'return=representation' })
-            .then(function (rows) { if (rows && rows[0]) S.tid = rows[0].id; });
-        }, 'Tournament created.');
+            .then(function (rows) {
+              if (!rows || !rows[0]) return null;
+              S.tid = rows[0].id;
+              return withTeams ? request('/rest/v1/teams', 'POST', testTeamRows(S.tid)) : null;
+            });
+        }, withTeams ? 'Tournament created with 20 test teams. Next: create the pool schedule on the Teams & schedule tab.' : 'Tournament created.');
+        break;
+      }
+
+      case 'tournament-delete': S.confirm = 'tournament-delete'; render(); break;
+      case 'tournament-delete-yes': {
+        var gone = tid;
+        act(function () {
+          return request('/rest/v1/tournaments?id=eq.' + gone, 'DELETE').then(function () { S.tid = null; });
+        }, 'Tournament deleted.');
         break;
       }
 

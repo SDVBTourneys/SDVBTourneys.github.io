@@ -587,7 +587,7 @@
     var row = null;
     (D.standings[team.pool] ? D.standings[team.pool].rows : []).forEach(function (r) { if (r.teamId === team.id) row = r; });
     html += '<div class="hub-panel"><h3>' + esc(team.name) + '</h3>' +
-      '<p class="hub-change-team">Chose the wrong team? <button type="button" class="hub-link" data-act="picker-open">Click here to re-select your team.</button></p>' +
+      '<p class="hub-change-team">Not you? <button type="button" class="hub-link" data-act="picker-open">Click here to re-select your team.</button></p>' +
       '<p>Pool ' + esc(team.pool) + (row ? ' · currently #' + row.rank + ' (' + row.w + '-' + row.l + ', ' + (row.diff > 0 ? '+' : '') + row.diff + ')' : '') + '</p></div>';
     html += nextGameCard();
     html += '<h3>Pool games</h3><div class="hub-games">';
