@@ -594,6 +594,158 @@
 
   // ------------------------------------------------------------------ Swiss
 
+  // ---------------------------------------------------------- Swiss bracket
+  //
+  // The Swiss rounds drawn as a bracket: a column per round, a box per
+  // record (1-0, 0-1, ...). Winning moves a team up and right, losing down
+  // and right; 3 wins ends in Qualified, 3 losses in Eliminated. Lines are
+  // drawn after layout (drawSwissLines), since the boxes differ in height.
+
+  var SWISS_COLS = [
+    { title: 'Round 1', groups: [[0, 0, 8]] },
+    { title: 'Round 2', groups: [[1, 0, 4], [0, 1, 4]] },
+    { title: 'Round 3', groups: [[2, 0, 2], [1, 1, 4], [0, 2, 2]] },
+    { title: 'Round 4', groups: [[3, 0, 2], [2, 1, 3], [1, 2, 3], [0, 3, 2]] },
+    { title: 'Round 5', groups: [[3, 1, 3], [2, 2, 3], [1, 3, 3]] },
+    { title: 'Results', groups: [[3, 2, 3], [2, 3, 3]] }
+  ];
+
+  // Each Swiss game under the record both teams had going into it.
+  function swissGamesByRecord() {
+    var rec = {};
+    var out = {};
+    var get = function (id) { return rec[id] || (rec[id] = { w: 0, l: 0 }); };
+    D.swiss.rounds.forEach(function (r) {
+      r.games.forEach(function (m) {
+        var a = get(m.team_a);
+        var key = a.w + '-' + a.l;
+        (out[key] = out[key] || []).push(m);
+      });
+      r.games.forEach(function (m) {
+        if (!hasScore(m)) return;
+        var a = get(m.team_a), b = get(m.team_b);
+        if (m.score_a > m.score_b) { a.w++; b.l++; } else { b.w++; a.l++; }
+      });
+    });
+    return out;
+  }
+
+  function swissCard(m) {
+    if (!m) {
+      return '<div class="hub-tree-card is-empty"><div class="hub-tree-head"><span>&nbsp;</span></div>' +
+        '<div class="hub-tree-team"><span class="hub-name"><span class="hub-slot">TBD</span></span></div>' +
+        '<div class="hub-tree-team"><span class="hub-name"><span class="hub-slot">TBD</span></span></div></div>';
+    }
+    var scored = hasScore(m);
+    var mine = state.myTeam && (m.team_a === state.myTeam || m.team_b === state.myTeam);
+    var can = !entryBlock(gameView(m));
+    var mark = '';
+    if (can) mark = scored ? '<span class="hub-tree-mark fa fa-pen" aria-hidden="true"></span>' : '<span class="hub-tree-mark is-score">Score</span>';
+    var attrs = can
+      ? ' data-act="open" data-id="' + esc(m.id) + '" role="button" tabindex="0" aria-label="' + (scored ? 'Edit score: ' : 'Enter score: ') + 'Game ' + m.game_number + '"'
+      : '';
+    var side = function (team, score, won) {
+      return '<div class="hub-tree-team' + (won ? ' is-win' : '') + (team === state.myTeam ? ' is-me' : '') + '"><span class="hub-name">' + esc(teamName(team)) + '</span>' +
+        '<span class="hub-score">' + (scored ? score : '') + '</span></div>';
+    };
+    return '<div class="hub-tree-card' + (mine ? ' is-mine' : '') + (can ? ' is-open' : '') + (m.pending ? ' is-pending' : '') + '" data-mid="' + esc(m.id) + '"' + attrs + '>' +
+      '<div class="hub-tree-head"><span>#' + m.game_number + (m.court ? ' · Ct ' + m.court : '') + '</span>' + mark + '</div>' +
+      side(m.team_a, m.score_a, scored && m.score_a > m.score_b) +
+      side(m.team_b, m.score_b, scored && m.score_b > m.score_a) + '</div>';
+  }
+
+  // Teams that finished on this record (3-0 ... 2-3).
+  function swissResultTeams(w, l) {
+    return D.swiss.standings.rows.filter(function (r) { return r.w === w && r.l === l && r.status !== 'alive'; });
+  }
+
+  function swissStart() {
+    var max = SWISS_COLS.length - 2;
+    if (state.bracketStart.swiss !== undefined) return Math.min(state.bracketStart.swiss, max);
+    var sw = D.swiss;
+    if (sw.finished) return max;
+    return Math.max(0, Math.min(max, sw.currentRound - 1));
+  }
+
+  function swissBracket() {
+    var byRec = swissGamesByRecord();
+    var start = swissStart();
+    var last = SWISS_COLS.length - 2;
+    var step = state.anim.step && state.anim.step.kind === 'swiss' ? (state.anim.step.dir > 0 ? ' is-step-next' : ' is-step-prev') : '';
+    var html = '<section class="hub-bracket hub-sw' + step + '"><h3 class="hub-bracket-title">Swiss rounds</h3>' +
+      '<div class="hub-tree-nav">' +
+      '<button type="button" class="hub-tree-step" data-act="bracket-step" data-kind="swiss" data-dir="-1"' + (start <= 0 ? ' disabled' : '') + ' aria-label="Earlier rounds">‹</button>' +
+      '<span class="hub-tree-nav-title">' + esc(SWISS_COLS[start].title) + ' · ' + esc(SWISS_COLS[start + 1].title) + '</span>' +
+      '<button type="button" class="hub-tree-step" data-act="bracket-step" data-kind="swiss" data-dir="1"' + (start >= last ? ' disabled' : '') + ' aria-label="Later rounds">›</button>' +
+      '</div><div class="hub-tree hub-sw-tree"><svg class="hub-sw-lines" aria-hidden="true"></svg>';
+    SWISS_COLS.forEach(function (col, c) {
+      var shown = c === start || c === start + 1;
+      html += '<div class="hub-tree-col' + (shown ? ' is-shown' : '') + (c === start ? ' is-first' : '') + (c === start + 1 ? ' is-second' : '') +
+        '" data-col="' + c + '"><div class="hub-tree-title">' + esc(col.title) + '</div><div class="hub-sw-groups">';
+      col.groups.forEach(function (g) {
+        var w = g[0], l = g[1], size = g[2];
+        var rec = w + '–' + l;
+        if (w === 3 || l === 3) {
+          var q = w === 3;
+          var teams = swissResultTeams(w, l);
+          html += '<div class="hub-sw-group is-result ' + (q ? 'is-q' : 'is-x') + '" data-rec="' + w + '-' + l + '">' +
+            '<div class="hub-sw-title">' + (q ? 'Qualified' : 'Eliminated') + ' <span>' + rec + '</span></div><div class="hub-sw-teams">';
+          for (var i = 0; i < size; i++) {
+            var t = teams[i];
+            html += '<div class="hub-sw-team' + (t && t.teamId === state.myTeam ? ' is-me' : '') + '">' +
+              (t ? esc(teamName(t.teamId)) : '<span class="hub-slot">&nbsp;</span>') + '</div>';
+          }
+          html += '</div></div>';
+        } else {
+          var games = byRec[w + '-' + l] || [];
+          html += '<div class="hub-sw-group" data-rec="' + w + '-' + l + '"><div class="hub-sw-title"><span>' + rec + '</span></div><div class="hub-sw-games">';
+          for (var k = 0; k < Math.max(size, games.length); k++) html += swissCard(games[k]);
+          html += '</div></div>';
+        }
+      });
+      html += '</div></div>';
+    });
+    return html + '</div></section>';
+  }
+
+  // Elbow lines from each record box to the two boxes it feeds: the win
+  // (one more win) and the loss (one more loss). Only between columns that
+  // are on screen.
+  function drawSwissLines() {
+    if (!root) return;
+    Array.prototype.forEach.call(root.querySelectorAll('.hub-sw-tree'), function (tree) {
+      var svg = tree.querySelector('.hub-sw-lines');
+      var box = tree.getBoundingClientRect();
+      svg.setAttribute('width', tree.scrollWidth);
+      svg.setAttribute('height', box.height);
+      var cols = Array.prototype.filter.call(tree.querySelectorAll('.hub-tree-col'), function (c) { return c.offsetParent !== null; });
+      var out = '';
+      var at = function (el) { var r = el.getBoundingClientRect(); return { l: r.left - box.left + tree.scrollLeft, r: r.right - box.left + tree.scrollLeft, y: r.top - box.top + r.height / 2 }; };
+      for (var i = 0; i + 1 < cols.length; i++) {
+        if (+cols[i + 1].getAttribute('data-col') !== +cols[i].getAttribute('data-col') + 1) continue;
+        Array.prototype.forEach.call(cols[i].querySelectorAll('.hub-sw-group:not(.is-result)'), function (src) {
+          var p = src.getAttribute('data-rec').split('-').map(Number);
+          [[p[0] + 1, p[1]], [p[0], p[1] + 1]].forEach(function (t) {
+            var dst = cols[i + 1].querySelector('[data-rec="' + t[0] + '-' + t[1] + '"]');
+            if (!dst) return;
+            var a = at(src), b = at(dst);
+            var mid = (a.r + b.l) / 2;
+            var cls = dst.classList.contains('is-x') ? 'is-x' : dst.classList.contains('is-q') ? 'is-q' : '';
+            out += '<path class="' + cls + '" d="M' + a.r + ' ' + a.y + 'H' + mid + 'V' + b.y + 'H' + b.l + '"/>';
+          });
+        });
+      }
+      svg.innerHTML = out;
+    });
+  }
+
+  var swissResizeTimer = null;
+  window.addEventListener('resize', function () {
+    clearTimeout(swissResizeTimer);
+    swissResizeTimer = setTimeout(drawSwissLines, 120);
+  });
+
+
   function swissTable() {
     var st = D.swiss.standings;
     if (!st.rows.length) return '<p class="hub-muted">The teams have not been set up yet.</p>';
@@ -642,22 +794,18 @@
     }
     html += '<div class="hub-panel"><h3>Standings</h3>' + swissTable() +
       '<p class="hub-legend">' + SWISS_LEGEND + '</p>' +
-      '<button type="button" class="hub-btn" data-act="tab" data-view="swiss">All rounds &amp; scores</button></div>';
+      '<button type="button" class="hub-btn" data-act="tab" data-view="swiss">Swiss bracket</button></div>';
     return html;
   }
 
   function renderSwiss() {
     var sw = D.swiss;
-    var html = '<h3>Standings</h3>' + swissTable() + '<p class="hub-legend">' + SWISS_LEGEND + '</p>';
+    var html = swissBracket();
+    if (!sw.rounds.length) html += '<p class="hub-muted">Round 1 has not been drawn yet.</p>';
+    html += '<h3>Standings</h3>' + swissTable() + '<p class="hub-legend">' + SWISS_LEGEND + '</p>';
     if (sw.standings.needsManual) {
       html += '<div class="hub-notice"><span>Some teams are tied on every number. The host will decide their seeds.</span></div>';
     }
-    if (!sw.rounds.length) return html + '<p class="hub-muted">Round 1 has not been drawn yet.</p>';
-    sw.rounds.slice().reverse().forEach(function (r) {
-      html += '<h3>Round ' + r.round + '</h3><div class="hub-games">';
-      r.games.forEach(function (m) { html += gameRow(m); });
-      html += '</div>';
-    });
     return html;
   }
 
@@ -1144,6 +1292,7 @@
     else html += renderTeam();
     root.innerHTML = html + '</div>';
     renderTabbar();
+    drawSwissLines();
     slideThumbs();
     flashScores();
     state.notices.forEach(function (n) { n.seen = true; });
@@ -1343,9 +1492,13 @@
       unlock();
     } else if (act === 'bracket-step') {
       var kind = btn.getAttribute('data-kind');
-      var cols = treeColumns(kind);
       var dir = parseInt(btn.getAttribute('data-dir'), 10);
-      state.bracketStart[kind] = Math.max(0, Math.min(cols.length - 2, bracketStart(kind, cols) + dir));
+      if (kind === 'swiss') {
+        state.bracketStart.swiss = Math.max(0, Math.min(SWISS_COLS.length - 2, swissStart() + dir));
+      } else {
+        var cols = treeColumns(kind);
+        state.bracketStart[kind] = Math.max(0, Math.min(cols.length - 2, bracketStart(kind, cols) + dir));
+      }
       state.anim.step = { kind: kind, dir: dir };
       render();
     } else if (act === 'picker-open') {
