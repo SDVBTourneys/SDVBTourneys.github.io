@@ -166,8 +166,11 @@
         request('/rest/v1/teams?' + q + '&select=*'),
         request('/rest/v1/matches?' + q + '&select=*'),
         request('/rest/v1/manual_order?' + q + '&select=scope,team_id,order_no'),
-        request('/rest/v1/score_log?select=*&order=id.desc&limit=80')
+        request('/rest/v1/score_log?select=*&order=id.desc&limit=80'),
+        // null = unknown (e.g. the has_event_code migration is not applied yet)
+        rpc('has_event_code', { p_tournament_id: S.tid }).then(function (v) { return v === true; }, function () { return null; })
       ]).then(function (r) {
+        S.hasCode = r[4];
         S.teams = r[0];
         S.matches = r[1];
         S.manualRows = r[2];
@@ -288,6 +291,7 @@
       html += '<div class="hub-panel"><h3>' + esc(t.name) + '</h3>' +
         '<p>' + S.teams.length + ' teams · ' + scored + ' of ' + poolGames.length + ' pool games scored · ' +
         (t.pools_finalized ? 'pools finalized' : 'pools open') + (t.is_current ? ' · shown on the site' : ' · not shown on the site') + '</p>';
+      if (S.hasCode === false) html += noCodeWarning();
       if (!t.is_current) html += '<button type="button" data-act="make-current">Show this tournament on the site</button>';
       html += '</div>';
 
@@ -305,6 +309,7 @@
       html += '<div class="hub-panel"><h3>Event code</h3>' +
         '<p class="hub-muted">The shared code players type to enter scores. At least 6 characters; letters are not case-sensitive. ' +
         'Setting a new code replaces the old one. Players cannot enter scores until a code is set.</p>' +
+        (S.hasCode === false ? noCodeWarning() : S.hasCode === true ? '<p class="hub-ok">A code is set for this tournament.</p>' : '') +
         '<input id="set-code" type="text" autocomplete="off" placeholder="New event code" style="margin-bottom:0.6em">' +
         '<button type="button" data-act="set-code">Set event code</button></div>';
 
@@ -321,9 +326,14 @@
     }
     html += '<div class="hub-panel"><h3>New tournament</h3>' +
       '<input id="new-name" type="text" placeholder="Name, e.g. Len\'s Bday Tournament" style="margin-bottom:0.6em">' +
+      '<input id="new-code" type="text" autocomplete="off" placeholder="Event code (at least 6 characters; you can set it later)" style="margin-bottom:0.6em">' +
       '<div class="hub-toggles">' + toggle('new-test-teams', false, 'Fill it with the 20 test teams (5 per pool), for testing') + '</div>' +
       '<button type="button" data-act="new-tournament">Create tournament</button></div>';
     return html;
+  }
+
+  function noCodeWarning() {
+    return '<p class="hub-warn">No event code yet, so players can\'t enter scores. Set one in the Event code panel.</p>';
   }
 
   // ---- Player QR code
@@ -805,14 +815,20 @@
         var nn = val('new-name').trim();
         if (!nn) { flash('Give the tournament a name.', true); render(); break; }
         var withTeams = isOn('new-test-teams');
+        var newCode = val('new-code').trim();
+        if (newCode && newCode.length < 6) { flash('The event code must be at least 6 characters.', true); render(); break; }
         act(function () {
           return request('/rest/v1/tournaments', 'POST', { name: nn, status: 'setup' }, { Prefer: 'return=representation' })
             .then(function (rows) {
               if (!rows || !rows[0]) return null;
               S.tid = rows[0].id;
-              return withTeams ? request('/rest/v1/teams', 'POST', testTeamRows(S.tid)) : null;
+              return Promise.all([
+                withTeams ? request('/rest/v1/teams', 'POST', testTeamRows(S.tid)) : null,
+                newCode ? rpc('set_event_code', { p_tournament_id: S.tid, p_code: newCode }).then(function () { S.qrCode = newCode; }) : null
+              ]);
             });
-        }, withTeams ? 'Tournament created with 20 test teams. Next: create the pool schedule on the Teams & schedule tab.' : 'Tournament created.');
+        }, (withTeams ? 'Tournament created with 20 test teams. Next: create the pool schedule on the Teams & schedule tab.' : 'Tournament created.') +
+          (newCode ? ' Event code set.' : ' Remember to set an event code before players enter scores.'));
         break;
       }
 
