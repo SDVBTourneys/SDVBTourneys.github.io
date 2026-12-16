@@ -31,6 +31,7 @@
     confirm: null,
     editId: null,
     qrCode: '',
+    filling: null,
     updatedAt: null
   };
   var root = null;
@@ -392,6 +393,7 @@
       } else {
         html += '<p class="hub-muted">The schedule is locked in because scores have been entered.</p>';
       }
+      html += fillPanel(poolGames);
     } else if (ready) {
       html += '<p>All four pools have five teams. Each pool plays 10 games on its own court (A: court 1, B: court 2, C: court 3, D: court 4), ' +
         'in an order where nobody plays two games in a row.</p><button type="button" class="hub-primary" data-act="schedule-create">Create pool schedule</button>';
@@ -658,6 +660,59 @@
     }, 'Team added.');
   }
 
+  // ---- Testing: fill pool scores
+
+  // A tournament made only of the test teams. The fill button never shows
+  // for a real event.
+  function isTestTournament() {
+    var names = {};
+    POOLS.forEach(function (p) { TEST_TEAMS[p].forEach(function (n) { names[n] = true; }); });
+    return S.teams.length > 0 && S.teams.every(function (tm) { return names[tm.name]; });
+  }
+
+  function fillPanel(poolGames) {
+    var t = S.tournament;
+    if (!isTestTournament() || t.pools_finalized) return '';
+    var left = poolGames.filter(function (m) { return !hasScore(m); }).length;
+    if (!left) return '';
+    if (S.filling) return '<div class="hub-test"><p><strong>Testing:</strong> filling scores… ' + S.filling + '</p></div>';
+    return '<div class="hub-test"><p><strong>Testing:</strong> this tournament uses the test teams, so you can fill the ' + left +
+      ' unscored pool game' + (left === 1 ? '' : 's') + ' with random valid scores, then go to Ties &amp; finalize.</p>' +
+      confirmOr('fill-scores', 'Fill pool scores', 'This puts random scores on ' + left + ' pool games.') + '</div>';
+  }
+
+  // A random final: usually 21 to 0-19, sometimes a deuce game like 24-22.
+  function randomScore() {
+    var w, l;
+    if (Math.random() < 0.15) { w = 22 + Math.floor(Math.random() * 4); l = w - 2; }
+    else { w = 21; l = Math.floor(Math.random() * 20); }
+    return Math.random() < 0.5 ? [w, l] : [l, w];
+  }
+
+  function fillScores() {
+    var todo = S.matches.filter(function (m) { return m.stage === 'pool' && !hasScore(m); });
+    var done = 0;
+    S.confirm = null;
+    S.filling = '0 of ' + todo.length;
+    render();
+    // A few at a time, so 40 games take a few seconds without flooding the server.
+    var chunks = [];
+    for (var i = 0; i < todo.length; i += 5) chunks.push(todo.slice(i, i + 5));
+    var chain = Promise.resolve();
+    chunks.forEach(function (chunk) {
+      chain = chain.then(function () {
+        return Promise.all(chunk.map(function (m) {
+          var sc = randomScore();
+          return rpc('admin_set_score', { p_match_id: m.id, p_score_a: sc[0], p_score_b: sc[1], p_forfeit: false, p_note: 'Test fill' })
+            .then(function () { done++; });
+        })).then(function () { S.filling = done + ' of ' + todo.length; render(); });
+      });
+    });
+    act(function () {
+      return chain.then(function () { S.filling = null; }, function (e) { S.filling = null; throw e; });
+    }, 'Filled ' + todo.length + ' pool games with random scores.');
+  }
+
   function createSchedule() {
     var rows = [];
     POOLS.forEach(function (p, pi) {
@@ -776,6 +831,8 @@
         act(function () { return request('/rest/v1/teams?id=eq.' + id, 'DELETE'); }, 'Team deleted.');
         break;
       case 'schedule-create': createSchedule(); break;
+      case 'fill-scores': S.confirm = 'fill-scores'; render(); break;
+      case 'fill-scores-yes': fillScores(); break;
       case 'schedule-delete': S.confirm = 'schedule-delete'; render(); break;
       case 'schedule-delete-yes':
         act(function () { return request('/rest/v1/matches?tournament_id=eq.' + tid + '&stage=eq.pool', 'DELETE'); }, 'Schedule deleted.');

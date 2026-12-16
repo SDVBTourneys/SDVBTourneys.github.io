@@ -241,3 +241,7 @@ html.hub-modal-open, html.hub-modal-open body { overflow: hidden; }
 .hub-toggle[aria-checked="true"] .hub-toggle-track { background: #6fcf97; border-color: #6fcf97; }
 .hub-toggle[aria-checked="true"] .hub-toggle-knob { transform: translateX(1.1em); background: #fff; }
 .hub-toggle:focus-visible .hub-toggle-track { outline: 2px solid #fff; outline-offset: 2px; }
+
+/* Testing-only box on the host page */
+.hub-test { margin-top: 0.9em; padding: 0.7em 0.9em; border: 1px dashed #c9962b; border-radius: 6px; background: #2a261b; }
+.hub-test p { margin-bottom: 0.6em; }
