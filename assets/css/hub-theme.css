@@ -1,17 +1,21 @@
 /* Tournament Hub, player look: "line art".
    Loaded after tracker.css on the main site only (the host page keeps the
    plain look). Matches the landing page: thin white lines, open space,
-   wide-tracked capitals, light + semibold Source Sans Pro (the only two
-   weights the site loads), and one warm accent taken from the sunset photo.
+   wide-tracked capitals, Source Sans Pro (regular for reading, light only
+   for the big score numbers), and two accents: warm orange from the sunset
+   photo means "you" (your team, your next game, your actions); a clear blue
+   means "the site" (live status, where you are, new scores, info).
    Boxes, pills and status colours give way to lines and type. */
 
 .hub {
   --acc: #f2a65e;
   --acc-soft: rgba(242, 166, 94, 0.16);
+  --sys: #6f9cff;
+  --sys-soft: rgba(111, 156, 255, 0.18);
   --line: rgba(255, 255, 255, 0.14);
   --mute: rgba(255, 255, 255, 0.58);
   --hub-mine: var(--acc); --hub-w: #fff; --hub-l: #fff;
-  font-weight: 300;
+  font-weight: 400;
 }
 /* The template doesn't give buttons the site font; without this they fall
    back to the system font. */
@@ -39,13 +43,13 @@
   color: var(--mute) !important; font-size: 0.85em; letter-spacing: 0;
 }
 .hub button.hub-btn-edit:hover { color: #fff !important; background: rgba(255, 255, 255, 0.08); }
-.hub button.hub-link { font-weight: 300; color: #fff; text-underline-offset: 0.2em; }
+.hub button.hub-link { font-weight: 400; color: #fff; text-underline-offset: 0.2em; }
 .hub-change-team .hub-link, .hub-pick-hint .hub-link { color: #fff; }
 
 /* Title, status line, notices */
 .hub-banner { font-size: 1.25em; font-weight: 600; letter-spacing: 0.02em; margin: -0.2em 0 0.15em; }
 .hub-bar { margin-bottom: 1.9em; }
-.hub-chip { padding: 0; border: 0; border-radius: 0; background: none; font-weight: 300; color: var(--mute); }
+.hub-chip { padding: 0; border: 0; border-radius: 0; background: none; font-weight: 400; color: var(--mute); }
 .hub-chip.is-warn { background: none; color: var(--acc); }
 .hub-chip.is-bad { background: none; color: #ff9b8f; }
 .hub-chip button { color: #fff; }
@@ -90,7 +94,7 @@
 .hub-table tbody tr.hub-adv-w + tr.hub-adv-l td { border-top: 1px dashed rgba(255, 255, 255, 0.6); }
 .hub-adv-w td:first-child, .hub-adv-l td:first-child { box-shadow: none; }
 .hub-table td:first-child { color: var(--mute); width: 1.8em; }
-.hub-table .hub-team { font-weight: 300; }
+.hub-table .hub-team { font-weight: 400; }
 .hub-table tr.is-mine { background: none !important; }
 .hub-table tr.is-mine td, .hub-table tr.is-mine .hub-team { color: var(--acc); font-weight: 600; }
 .hub-legend { font-size: 0.85em; }
@@ -110,8 +114,8 @@
 .hub-court-row + .hub-court-row { color: var(--mute); }
 .hub-court-label { width: 3.6em; font-size: 0.7em; font-weight: 600; letter-spacing: 0.2em; color: var(--mute); }
 .hub-court-row:first-child .hub-court-label { color: var(--acc); }
-.hub-court-no { color: inherit; font-weight: 300; }
-.hub-court-teams { font-weight: 300; }
+.hub-court-no { color: inherit; font-weight: 400; }
+.hub-court-teams { font-weight: 400; }
 .hub-court-row.is-mine .hub-court-teams { color: var(--acc); font-weight: 600; }
 
 /* "Games & scores" on each pool reads as a link, not a button */
@@ -128,10 +132,10 @@
 }
 .hub-games .hub-game.is-mine { border-color: var(--line); background: none; box-shadow: inset 1px 0 0 var(--acc); padding-left: 0.8em; }
 .hub-games .hub-game.is-mine .hub-game-no { color: var(--acc); }
-.hub-games .hub-game-no { color: var(--mute); font-weight: 300; }
+.hub-games .hub-game-no { color: var(--mute); font-weight: 400; }
 .hub-games .hub-game-teams .is-win { font-weight: 600; }
 .hub-games .hub-game.is-final .hub-game-teams div:not(.is-win):not(.hub-game-tags) { color: var(--mute); }
-.hub-score { font-weight: 300; }
+.hub-score { font-weight: 400; }
 .hub-games .hub-game-teams .is-win .hub-score { font-weight: 600; }
 .hub-games .hub-game-tags .hub-tag { margin: 0 0.8em 0 0; font-size: 0.62em; }
 .hub-games .hub-game-act button.hub-btn-score { padding: 0.6em 1em; }
@@ -165,13 +169,13 @@
 .hub-tree-card.is-mine .hub-tree-team.is-win { color: #fff; }
 @media (max-width: 736px) {
   .hub-tree-nav-title { font-weight: 600; letter-spacing: 0.2em; }
-  .hub button.hub-tree-step { border-radius: 4px; width: 2.4em; min-width: 2.4em; height: 2.4em; font-weight: 300; background: transparent; }
+  .hub button.hub-tree-step { border-radius: 4px; width: 2.4em; min-width: 2.4em; height: 2.4em; font-weight: 400; background: transparent; }
 }
 
 /* Champions: a moment, not an alert */
 .hub .hub-champ {
   padding: 0.2em 0 0.3em 1.1em; margin: 0 0 1.8em; border: 0; border-left: 1px solid var(--acc); border-radius: 0; background: none;
-  font-size: 1em; font-weight: 300;
+  font-size: 1em; font-weight: 400;
 }
 .hub .hub-champ.is-l { background: none; }
 .hub-champ-label { display: block; font-size: 0.72em; font-weight: 600; letter-spacing: 0.25em; text-transform: uppercase; color: var(--mute); }
@@ -182,7 +186,7 @@
 .hub-modal-card { background: #1b1f22; border-radius: 0; border-top: 1px solid #fff; }
 .hub-modal-card h3 { font-size: 1.05em; font-weight: 600; letter-spacing: 0.35em; }
 .hub-modal .hub-entry-scores { gap: 1.8em; margin: 0.4em 0 0.4em; }
-.hub-modal .hub-entry-scores label { text-align: center; font-weight: 300; }
+.hub-modal .hub-entry-scores label { text-align: center; font-weight: 400; }
 .hub-modal .hub-entry-scores label .hub-name { font-size: 0.75em; font-weight: 600; letter-spacing: 0.2em; text-transform: uppercase; margin-bottom: 0.2em; }
 .hub-modal .hub-entry-scores input {
   height: auto; padding: 0 0 0.05em; border: 0; border-bottom: 1px solid #fff; border-radius: 0; background: transparent;
@@ -190,7 +194,7 @@
 }
 .hub-modal .hub-entry-scores input:focus, .hub-modal .hub-code:focus { border-bottom-color: var(--acc); box-shadow: inset 0 -1px 0 var(--acc); }
 .hub-modal .hub-code { background: transparent; border: 0; border-bottom: 1px solid #fff; border-radius: 0; padding: 0; text-align: center; font-weight: 600; letter-spacing: 0.2em; }
-.hub-modal .hub-entry-msg { text-align: center; font-weight: 300; margin: 0.6em 0 1.2em; }
+.hub-modal .hub-entry-msg { text-align: center; font-weight: 400; margin: 0.6em 0 1.2em; }
 .hub-modal .hub-entry-msg.is-good { color: #fff; }
 .hub-modal .hub-entry-msg.is-bad { color: #ff9b8f; }
 .hub-modal .hub-entry-actions { flex-direction: column; flex-wrap: nowrap; gap: 0.3em; }
@@ -202,7 +206,7 @@
 .hub-modal .hub-entry-actions button[data-act="cancel"]:hover { color: #fff !important; }
 
 /* Team picker */
-.hub-modal button.hub-picker-team { border: 1px solid var(--line); border-radius: 4px; background: none; font-weight: 300; font-size: 0.95em; }
+.hub-modal button.hub-picker-team { border: 1px solid var(--line); border-radius: 4px; background: none; font-weight: 400; font-size: 0.95em; }
 .hub-modal button.hub-picker-team:hover { border-color: rgba(255, 255, 255, 0.7); background: none; }
 .hub-modal button.hub-picker-team.is-current { border-color: var(--acc); background: none; box-shadow: none; color: var(--acc) !important; font-weight: 600; }
 .hub-modal button.hub-picker-skip { color: var(--mute); }
@@ -277,3 +281,73 @@
 .hub-tabbar button.hub-chip-pool { border: 0; background: none; }
 .hub-tabbar button.hub-chip-pool + .hub-chip-pool { border-left: 1px solid var(--line); }
 .hub-tabbar button.hub-chip-pool.is-active { border-color: var(--line); background: none; }
+
+/* ---------------------------------------------------------------------
+   Two accents. Orange (--acc) is you: your team, your next game, your
+   Score and Save buttons. Blue (--sys) is the site talking: live status,
+   where you are in the hub, scores that just came in, notes and links.
+   --------------------------------------------------------------------- */
+.hub-live-dot { background: var(--sys); animation-name: hub-pulse-sys; }
+@keyframes hub-pulse-sys {
+  0% { box-shadow: 0 0 0 0 rgba(111, 156, 255, 0.6); }
+  70%, 100% { box-shadow: 0 0 0 0.45em rgba(111, 156, 255, 0); }
+}
+.hub-chip.is-warn, .hub .hub-tag.is-warn { color: var(--sys); }
+.hub-notice { border-left-color: var(--sys); }
+.hub-court-row:first-child .hub-court-label { color: var(--sys); }
+.hub-seg-thumb, .hub-chip-thumb,
+.hub-tabbar .hub-seg-thumb, .hub-tabbar .hub-chips.is-slim .hub-chip-thumb { background: var(--sys); }
+.hub .hub-panel > button.hub-btn[data-act="tab"] { border-bottom-color: var(--sys); }
+.hub .hub-panel > button.hub-btn[data-act="tab"]:hover { border-bottom-color: #fff; }
+.hub button.hub-link { color: var(--sys) !important; }
+.hub-change-team .hub-link, .hub-pick-hint .hub-link { color: var(--sys); }
+.hub-chip button { color: var(--sys); }
+.hub-game.is-fresh, .hub-tree-card.is-fresh { animation-name: hub-fresh-sys; }
+@keyframes hub-fresh-sys { 0%, 30% { background-color: var(--sys-soft); } 100% { background-color: transparent; } }
+.hub-tree-card.is-pending { border-color: var(--sys); }
+.hub .hub-champ { border-left-color: var(--sys); }
+.hub-champ-label .fa { color: var(--sys); }
+/* Focus you can see, for keyboards (taps don't show it) */
+.hub button:focus-visible, .hub .hub-tree-card.is-open:focus-visible {
+  outline: 2px solid var(--sys); outline-offset: 2px;
+}
+.hub input:focus-visible { outline: none; }
+
+/* ---------------------------------------------------------------------
+   Readable outdoors: a bigger base size (about 15px on phones, 14px on
+   computers) and no label smaller than about 11px.
+   --------------------------------------------------------------------- */
+#hub-root.hub { font-size: 0.88rem; line-height: 1.45; }
+@media (max-width: 736px) { #hub-root.hub { font-size: 1.03rem; } }
+.hub .hub-tag, .hub-games .hub-game-tags .hub-tag { font-size: 0.74em; letter-spacing: 0.12em; }
+.hub-table th, .hub-court-label, .hub-next h3, .hub-champ-label, .hub-tree-title, .hub-tree-head { font-size: 0.75em; }
+.hub-legend, .hub-change-team { font-size: 0.9em; }
+.hub-games .hub-why { font-size: 0.8em; max-width: 9em; }
+.hub button.hub-btn, .hub button.hub-seg-item, .hub button.hub-chip-pool { font-size: 0.78em; }
+.hub-tabbar { font-size: 1rem; }
+.hub-tabbar button.hub-seg-item { font-size: 0.78em; }
+.hub-tabbar button.hub-chip-pool { font-size: 0.76em; }
+.hub.hub-modal { font-size: 1rem; }
+.hub-modal .hub-entry-scores label .hub-name {
+  font-size: 0.95em; letter-spacing: 0.02em; text-transform: none; /* names read as typed */
+}
+
+/* ---------------------------------------------------------------------
+   Thumb-sized targets: 44px or more for everything you tap.
+   --------------------------------------------------------------------- */
+.hub button.hub-btn { min-height: 44px; }
+.hub button.hub-btn-edit { width: 44px; min-width: 44px; height: 44px; font-size: 0.95em; }
+.hub-games .hub-game-act button.hub-btn-score { min-height: 44px; padding: 0 1.2em; }
+.hub button.hub-link { display: inline-flex; align-items: center; min-height: 44px; padding: 0 0.1em; }
+.hub button.hub-seg-item { min-height: 44px; }
+.hub button.hub-chip-pool { min-height: 44px; }
+.hub-tabbar button.hub-seg-item { min-height: 50px; }
+.hub-tabbar button.hub-chip-pool { min-height: 44px; padding: 0; }
+.hub-unlock-form input[type="text"] { height: 44px; }
+@media (max-width: 736px) {
+  .hub button.hub-tree-step { width: 44px; min-width: 44px; height: 44px; }
+}
+/* The whole game row opens the score pop-up when it can be scored */
+.hub-games .hub-game.is-open { cursor: pointer; }
+.hub-games .hub-game.is-open:hover { background: rgba(255, 255, 255, 0.03); }
+.hub-modal .hub button.hub-modal-close, .hub-modal button.hub-modal-close { width: 44px; height: 44px; }
