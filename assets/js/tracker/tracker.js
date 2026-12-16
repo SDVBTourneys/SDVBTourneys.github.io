@@ -1083,22 +1083,27 @@
     var inPool = POOLS.indexOf(state.view) >= 0;
     var phone = phoneMq.matches;
     var html = '<div id="hub-navmark"></div>';
-    if (phone && !inPool) return html;
-    html += '<nav class="hub-nav' + (phone ? ' is-chips-only' : '') + '" id="hub-nav" aria-label="' + (phone ? 'Pools' : 'Tournament Hub') + '">';
-    if (!phone) html += segHtml(false);
-    if (inPool) {
-      var cur = POOLS.indexOf(state.view);
-      var from = state.anim.chip === null ? cur : state.anim.chip;
-      html += '<div class="hub-chips"><span class="hub-chip-thumb" aria-hidden="true" style="--i:' + from + '"' +
-        (from !== cur ? ' data-to="' + cur + '"' : '') + '></span>';
-      POOLS.forEach(function (p) {
-        var on = state.view === p;
-        html += '<button type="button" class="hub-chip-pool' + (on ? ' is-active' : '') + '" data-act="tab" data-view="' + p + '"' +
-          (on ? ' aria-current="page"' : '') + '>Pool ' + p + '</button>';
-      });
-      html += '</div>';
-    }
+    if (phone) return html; // phones: everything is in the bottom bar
+    html += '<nav class="hub-nav" id="hub-nav" aria-label="Tournament Hub">' + segHtml(false);
+    if (inPool) html += chipsHtml(false);
     return html + '</nav>';
+  }
+
+  // Pool A-D. On computers a row of chips under the bar; on phones a slim
+  // row that slides up out of the bottom bar.
+  function chipsHtml(slim) {
+    var cur = POOLS.indexOf(state.view);
+    var from = state.anim.chip === null ? cur : state.anim.chip;
+    // The slim row slides up only when you arrive at Pools from another section.
+    var entering = slim && state.anim.seg !== null && state.anim.seg !== 1;
+    var html = '<div class="hub-chips' + (slim ? ' is-slim' : '') + (entering ? ' is-entering' : '') + '" role="group" aria-label="Pools">' +
+      '<span class="hub-chip-thumb" aria-hidden="true" style="--i:' + from + '"' + (from !== cur ? ' data-to="' + cur + '"' : '') + '></span>';
+    POOLS.forEach(function (p) {
+      var on = state.view === p;
+      html += '<button type="button" class="hub-chip-pool' + (on ? ' is-active' : '') + '" data-act="tab" data-view="' + p + '"' +
+        (on ? ' aria-current="page"' : '') + '>Pool ' + p + '</button>';
+    });
+    return html + '</div>';
   }
 
   // Phones: the four sections live in a bar floating at the bottom of the
@@ -1122,13 +1127,15 @@
     if (!on && !tabbar) return;
     ensureTabbar().hidden = !on;
     document.documentElement.classList.toggle('hub-tabbar-on', on);
-    if (!on) tabbar.innerHTML = '';
+    if (!on) { tabbar.innerHTML = ''; document.documentElement.classList.remove('hub-tabbar-chips'); }
   }
 
   function renderTabbar() {
     var on = state.open && phoneMq.matches && !!state.tournament;
+    var inPool = on && POOLS.indexOf(state.view) >= 0;
     showTabbar(on);
-    if (on) tabbar.innerHTML = segHtml(true);
+    document.documentElement.classList.toggle('hub-tabbar-chips', inPool);
+    if (on) tabbar.innerHTML = (inPool ? chipsHtml(true) : '') + segHtml(true);
   }
 
   if (phoneMq.addEventListener) phoneMq.addEventListener('change', function () { if (state.open) render(); });

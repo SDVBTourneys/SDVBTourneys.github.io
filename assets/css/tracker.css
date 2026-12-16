@@ -327,7 +327,6 @@ html.hub-modal-open, html.hub-modal-open body { overflow: hidden; }
   margin: 0 -0.6em 1em; padding: 0.5em 0.6em; background: #1b1f22;
   border-radius: 0 0 8px 8px; box-shadow: 0 8px 12px -10px rgba(0, 0, 0, 0.9);
 }
-.hub-nav.is-chips-only .hub-chips { margin-top: 0; }
 
 /* Segmented control. The white thumb slides under the selected section. */
 .hub-seg {
@@ -394,6 +393,27 @@ html.hub-modal-open, html.hub-modal-open body { overflow: hidden; }
 .hub-tabbar button.hub-seg-item.is-active .fa { color: #8cc8ff; transform: scale(1.12); }
 .hub-tabbar button.hub-seg-item.is-active .fa-sitemap { transform: rotate(-90deg) scale(1.12); }
 html.hub-tabbar-on #hub { margin-bottom: 6rem; }
+html.hub-tabbar-chips #hub { margin-bottom: 8.5rem; }
+
+/* Phone pool picker: a slim row that rises out of the bottom bar */
+.hub-tabbar .hub-chips.is-slim {
+  gap: 0; margin: 0 1.6rem -1px; padding: 3px; border: 1px solid rgba(255, 255, 255, 0.14); border-bottom: 0;
+  border-radius: 12px 12px 0 0; background: rgba(27, 31, 34, 0.82);
+  -webkit-backdrop-filter: blur(14px) saturate(1.4); backdrop-filter: blur(14px) saturate(1.4);
+}
+.hub-tabbar .hub-chips.is-slim.is-entering { animation: hub-chips-in 0.32s cubic-bezier(0.2, 0.9, 0.3, 1.1); }
+.hub-tabbar .hub-chips.is-slim .hub-chip-thumb {
+  top: 3px; bottom: 3px; left: 3px; height: auto; width: calc((100% - 6px) / 4); z-index: 0;
+  border-radius: 9px; background: rgba(140, 200, 255, 0.22); box-shadow: inset 0 0 0 1px rgba(140, 200, 255, 0.55);
+  transform: translateX(calc(var(--i) * 100%));
+}
+.hub-tabbar button.hub-chip-pool {
+  position: relative; z-index: 1; height: auto; min-height: 0; padding: 0.42em 0; line-height: 1.2;
+  border: 0; border-radius: 9px; background: transparent; box-shadow: none;
+  font-size: 0.95em; font-weight: 700; letter-spacing: 0.02em; text-transform: none; color: #aab3b9 !important;
+}
+.hub-tabbar button.hub-chip-pool.is-active { background: transparent; color: #fff !important; }
+@keyframes hub-chips-in { from { transform: translateY(100%); opacity: 0; } to { transform: none; opacity: 1; } }
 html.hub-modal-open .hub-tabbar { visibility: hidden; }
 @keyframes hub-bar-in { from { transform: translateY(150%); opacity: 0; } to { transform: none; opacity: 1; } }
 
