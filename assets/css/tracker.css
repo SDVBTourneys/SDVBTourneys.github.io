@@ -256,3 +256,65 @@ html.hub-modal-open, html.hub-modal-open body { overflow: hidden; }
 .hub-court-no { flex: none; color: #9aa3a9; font-weight: 700; }
 .hub-court-teams { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .hub-court-row.is-mine .hub-court-teams { color: #bfe0ff; }
+
+/* Bracket tree: rounds as columns joined by lines. Every card in a column
+   gets an equal share of the height, so each game lines up with the game
+   its winner moves on to. */
+.hub-tree { --gap: 2em; --line: #6b757c; display: flex; align-items: stretch; gap: var(--gap); padding-bottom: 0.8em; }
+.hub-tree-col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; }
+.hub-tree-title { font-size: 0.75em; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; color: #9aa3a9; margin-bottom: 0.4em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hub-tree-games { flex: 1; display: flex; flex-direction: column; }
+.hub-tree-group { flex: 1; display: flex; flex-direction: column; position: relative; }
+.hub-tree-slot { flex: 1; display: flex; align-items: center; position: relative; padding: 0.3em 0; }
+
+/* Lines: out of each card to the right, into each card from the left, and a
+   vertical bar joining the two games that feed the same next game. */
+.hub-tree-slot::after, .hub-tree-slot::before {
+  content: ''; position: absolute; top: 50%; width: calc(var(--gap) / 2); border-top: 2px solid var(--line);
+}
+.hub-tree-slot::after { right: calc(var(--gap) / -2); }
+.hub-tree-slot::before { left: calc(var(--gap) / -2); }
+.hub-tree-group.is-pair::after {
+  content: ''; position: absolute; top: 25%; bottom: 25%; right: calc(var(--gap) / -2); margin-top: -1px;
+  border-right: 2px solid var(--line);
+}
+.hub-tree-col:first-child .hub-tree-slot::before,
+.hub-tree-col.is-end .hub-tree-slot::after,
+.hub-tree-col.is-end .hub-tree-group::after { display: none; }
+
+/* Game card */
+.hub-tree-card {
+  position: relative; z-index: 1; width: 100%; padding: 0.35em 0.55em 0.4em; border: 1px solid #3d454b; border-radius: 7px;
+  background: #1f2428; font-size: 0.95em; line-height: 1.35;
+}
+.hub-tree-card.is-mine { border-color: var(--hub-mine); background: #1f2c38; box-shadow: inset 3px 0 0 var(--hub-mine); }
+.hub-tree-card.is-open { cursor: pointer; }
+.hub-tree-card.is-open:hover { border-color: #9aa3a9; }
+.hub-tree-card.is-open:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.hub-tree-card.is-pending { border-style: dashed; border-color: #c9962b; }
+.hub-tree-head { display: flex; justify-content: space-between; align-items: center; min-height: 1.3em; font-size: 0.75em; font-weight: 700; color: #9aa3a9; letter-spacing: 0.06em; }
+.hub-tree-mark { color: #dfe5ea; }
+.hub-tree-mark.is-score { padding: 0 0.6em; border-radius: 999px; background: #fff; color: #1b1f22; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; }
+.hub-tree-team { display: flex; justify-content: space-between; align-items: baseline; gap: 0.4em; min-width: 0; color: #aeb6bc; }
+.hub-tree-team.is-win { color: #fff; font-weight: 800; }
+.hub-tree-team .hub-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hub-tree-team .hub-score { font-size: 1.05em; min-width: 1.3em; }
+
+/* Phone stepper: only on narrow screens */
+.hub-tree-nav { display: none; }
+
+@media (max-width: 736px) {
+  .hub-tree { --gap: 1.2em; }
+  .hub-tree-col:not(.is-shown) { display: none; }
+  .hub-tree-title { display: none; }
+  .hub-tree-col.is-first .hub-tree-slot::before,
+  .hub-tree-col.is-second .hub-tree-slot::after,
+  .hub-tree-col.is-second .hub-tree-group::after { display: none; }
+  .hub-tree-card { font-size: 0.9em; padding: 0.3em 0.45em 0.35em; }
+  .hub-tree-nav { display: flex; align-items: center; justify-content: space-between; gap: 0.5em; margin-bottom: 0.6em; }
+  .hub-tree-nav-title { flex: 1; text-align: center; font-size: 0.8em; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; }
+  .hub button.hub-tree-step {
+    width: 2.6em; min-width: 2.6em; height: 2.6em; min-height: 0; padding: 0; border-radius: 50%;
+    font-size: 1.3em; line-height: 1; font-weight: 700;
+  }
+}
