@@ -29,7 +29,16 @@ commit it anywhere):
          from public.tournaments where is_current
        on conflict (tournament_id) do update set event_code_hash = excluded.event_code_hash;
 
-Once the admin page exists, it can change the code through `set_event_code()`.
+After this, you can change the code any time from the host page (Overview tab).
+
+## 5. The host page
+Open `https://YOUR-SITE/admin.html` and sign in with the email and password you
+created in step 2. The page is not linked from the site and is marked noindex.
+It lets you: create tournaments and make one current, change the event code,
+add or edit teams and pools, create the 40-game pool schedule, enter or fix any
+score (including forfeits), settle ties the tracker cannot break, finalize pool
+play (this creates the brackets), reopen pool play, and read the activity log.
+Use Refresh to pull the latest data; switching tabs also refreshes.
 
 ## Keys
 Only the project URL and the publishable (anon) key go in the website's code.

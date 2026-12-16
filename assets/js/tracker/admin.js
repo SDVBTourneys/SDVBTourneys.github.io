@@ -1,0 +1,737 @@
+/*
+ * Tournament Hub: host page.
+ *
+ * Signs in with the host's email and password (Supabase Auth over plain fetch),
+ * then manages the tournament through the same REST API the hub uses. What the
+ * host may do is decided by the database (is_admin() and row-level security),
+ * not by this page.
+ */
+(function () {
+  'use strict';
+
+  var L = window.TrackerLogic;
+  var CFG = window.SDVB_CONFIG || {};
+  var POOLS = ['A', 'B', 'C', 'D'];
+  var SESSION_KEY = 'sdvb_admin_session';
+
+  var S = {
+    session: null,
+    booting: true,
+    tournaments: [],
+    tid: null,
+    tournament: null,
+    teams: [],
+    matches: [],
+    manual: { pool: {}, cross: {} },
+    manualRows: [],
+    log: [],
+    view: 'overview',
+    gameFilter: 'A',
+    flash: null,
+    confirm: null,
+    editId: null,
+    updatedAt: null
+  };
+  var root = null;
+  var D = null;
+
+  // ---------------------------------------------------------------- helpers
+
+  function ssGet(k) { try { return window.sessionStorage.getItem(k); } catch (e) { return null; } }
+  function ssSet(k, v) { try { window.sessionStorage.setItem(k, v); } catch (e) { /* unavailable */ } }
+  function ssDel(k) { try { window.sessionStorage.removeItem(k); } catch (e) { /* unavailable */ } }
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function $(id) { return document.getElementById(id); }
+  function val(id) { var el = $(id); return el ? el.value : ''; }
+  function hasScore(m) { return m.score_a !== null && m.score_a !== undefined; }
+  function teamName(id) { var t = D && D.teamById[id]; return t ? t.name : ''; }
+  function flash(text, isError) { S.flash = { text: text, error: !!isError }; }
+  function clockTime(d) { return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); }
+
+  // Turn database error text into something a person can act on.
+  function friendly(msg) {
+    msg = String(msg || '');
+    if (/teams_pool_slot/.test(msg)) return 'Another team already has that pool and slot.';
+    if (/duplicate key/.test(msg) && /teams/.test(msg)) return 'A team with that name already exists in this tournament.';
+    if (/duplicate key/.test(msg)) return 'That already exists.';
+    if (/foreign key/.test(msg) && /matches/.test(msg)) return 'This team has games scheduled. Delete the pool schedule first.';
+    if (/permission denied|row-level security|not authorized/i.test(msg)) return 'Not allowed. Sign in again as the host.';
+    return msg || 'Something went wrong.';
+  }
+
+  function gameTitle(id) {
+    var p = id.split('-');
+    var kind = p[0] === 'W' ? 'Winners ' : 'Losers ';
+    if (p[1] === 'F') return kind + 'Final';
+    if (p[1] === 'SF') return 'Semifinal ' + p[2];
+    if (p[1] === 'QF') return 'Quarterfinal ' + p[2];
+    if (p[1] === 'R1') return 'Round 1, Game ' + p[2];
+    return id;
+  }
+  function slotLabel(side) {
+    return side.seed ? 'Seed ' + side.seed : 'Winner of ' + gameTitle(side.winnerOf);
+  }
+
+  // ------------------------------------------------------------------- auth
+
+  function authToken(grant, body) {
+    return fetch(CFG.supabaseUrl + '/auth/v1/token?grant_type=' + grant, {
+      method: 'POST',
+      headers: { apikey: CFG.publishableKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    }).then(function (res) {
+      return res.json().then(function (j) {
+        if (!res.ok) throw new Error(j.error_description || j.msg || j.message || 'Sign-in failed.');
+        return j;
+      });
+    });
+  }
+
+  function storeSession(j) {
+    S.session = {
+      access: j.access_token,
+      refresh: j.refresh_token,
+      expiresAt: Date.now() + (j.expires_in || 3600) * 1000,
+      email: j.user && j.user.email
+    };
+    ssSet(SESSION_KEY, JSON.stringify(S.session));
+  }
+
+  function signOut() {
+    S.session = null;
+    ssDel(SESSION_KEY);
+    S.tournament = null;
+    S.matches = [];
+    S.teams = [];
+  }
+
+  function ensureToken() {
+    if (!S.session) return Promise.resolve();
+    if (S.session.expiresAt - Date.now() > 60000) return Promise.resolve();
+    return authToken('refresh_token', { refresh_token: S.session.refresh }).then(storeSession, function () {
+      signOut();
+      throw new Error('Your session expired. Please sign in again.');
+    });
+  }
+
+  // -------------------------------------------------------------------- API
+
+  function request(path, method, body, extraHeaders) {
+    return ensureToken().then(function () {
+      var headers = { apikey: CFG.publishableKey, 'Content-Type': 'application/json' };
+      if (S.session) headers.Authorization = 'Bearer ' + S.session.access;
+      Object.keys(extraHeaders || {}).forEach(function (k) { headers[k] = extraHeaders[k]; });
+      return fetch(CFG.supabaseUrl + path, {
+        method: method || 'GET',
+        headers: headers,
+        body: body === undefined ? undefined : JSON.stringify(body)
+      });
+    }).then(function (res) {
+      return res.text().then(function (txt) {
+        var data = null;
+        if (txt) { try { data = JSON.parse(txt); } catch (e) { data = txt; } }
+        if (!res.ok) {
+          var err = new Error((data && (data.message || data.msg || data.error_description)) || ('HTTP ' + res.status));
+          err.status = res.status;
+          throw err;
+        }
+        return data;
+      });
+    });
+  }
+  function rpc(name, args) { return request('/rest/v1/rpc/' + name, 'POST', args || {}); }
+
+  function loadAll() {
+    return request('/rest/v1/tournaments?select=*&order=created_at.desc').then(function (list) {
+      S.tournaments = list;
+      S.updatedAt = new Date();
+      if (!S.tid || !list.some(function (t) { return t.id === S.tid; })) {
+        var cur = list.filter(function (t) { return t.is_current; })[0] || list[0];
+        S.tid = cur ? cur.id : null;
+      }
+      S.tournament = list.filter(function (t) { return t.id === S.tid; })[0] || null;
+      if (!S.tournament) {
+        S.teams = []; S.matches = []; S.manual = { pool: {}, cross: {} }; S.manualRows = []; S.log = [];
+        return null;
+      }
+      var q = 'tournament_id=eq.' + S.tid;
+      return Promise.all([
+        request('/rest/v1/teams?' + q + '&select=*'),
+        request('/rest/v1/matches?' + q + '&select=*'),
+        request('/rest/v1/manual_order?' + q + '&select=scope,team_id,order_no'),
+        request('/rest/v1/score_log?select=*&order=id.desc&limit=80')
+      ]).then(function (r) {
+        S.teams = r[0];
+        S.matches = r[1];
+        S.manualRows = r[2];
+        S.manual = { pool: {}, cross: {} };
+        r[2].forEach(function (x) { S.manual[x.scope][x.team_id] = x.order_no; });
+        var mine = {};
+        r[1].forEach(function (m) { mine[m.id] = true; });
+        S.log = r[3].filter(function (x) { return mine[x.match_id]; });
+      });
+    });
+  }
+
+  function derive() {
+    D = L.deriveTournament({
+      teams: S.teams, matches: S.matches, manual: S.manual,
+      poolsFinalized: !!(S.tournament && S.tournament.pools_finalized)
+    });
+  }
+
+  /** Run an action, report the outcome, reload, redraw. */
+  function act(fn, okMessage) {
+    S.flash = null;
+    return Promise.resolve().then(fn).then(function () {
+      if (okMessage) flash(okMessage, false);
+      return loadAll();
+    }).catch(function (e) {
+      flash(friendly(e.message), true);
+      if (!S.session) return null;
+      return loadAll().catch(function () { /* keep showing what we have */ });
+    }).then(function () { S.confirm = null; render(); });
+  }
+
+  /** Reload everything from the server and redraw (used when changing tabs). */
+  function reload() {
+    return loadAll().catch(function (e) {
+      flash(friendly(e.message), true);
+    }).then(render);
+  }
+
+  // ------------------------------------------------------------------ views
+
+  function loginView() {
+    return '<div class="hub-panel"><h3>Host sign-in</h3>' +
+      '<p class="hub-muted">Use the email and password you created in Supabase.</p>' +
+      '<input id="adm-email" type="text" autocomplete="username" placeholder="Email" style="margin-bottom:0.6em">' +
+      '<input id="adm-pass" type="password" autocomplete="current-password" placeholder="Password" style="margin-bottom:0.8em">' +
+      '<button type="button" class="hub-primary" data-act="login">Sign in</button></div>';
+  }
+
+  function topBar() {
+    var html = '<div class="hub-bar"><div class="hub-chip">Signed in as ' + esc(S.session.email || 'host') +
+      (S.updatedAt ? ' \u00b7 data from ' + clockTime(S.updatedAt) : '') + ' ' +
+      '<button type="button" data-act="refresh">Refresh</button> ' +
+      '<button type="button" data-act="logout">Sign out</button></div>';
+    if (S.tournaments.length) {
+      html += '<select id="adm-tournament" class="hub-select" style="max-width:20em" aria-label="Tournament">';
+      S.tournaments.forEach(function (t) {
+        html += '<option value="' + esc(t.id) + '"' + (t.id === S.tid ? ' selected' : '') + '>' + esc(t.name) + (t.is_current ? ' (current)' : '') + '</option>';
+      });
+      html += '</select>';
+    }
+    return html + '</div>';
+  }
+
+  function tabs() {
+    var items = [['overview', 'Overview'], ['teams', 'Teams & schedule'], ['games', 'Games'], ['finalize', 'Ties & finalize'], ['activity', 'Activity']];
+    var html = '<div class="hub-tabs">';
+    items.forEach(function (i) {
+      html += '<button type="button" class="hub-tab' + (S.view === i[0] ? ' is-active' : '') + '" data-act="view" data-view="' + i[0] + '">' + i[1] + '</button>';
+    });
+    return html + '</div>';
+  }
+
+  function opt(value, label, selected) {
+    return '<option value="' + esc(value) + '"' + (selected ? ' selected' : '') + '>' + esc(label) + '</option>';
+  }
+
+  // ---- Overview
+
+  function overviewView() {
+    var t = S.tournament;
+    var html = '';
+    if (t) {
+      var poolGames = S.matches.filter(function (m) { return m.stage === 'pool'; });
+      var scored = poolGames.filter(hasScore).length;
+      html += '<div class="hub-panel"><h3>' + esc(t.name) + '</h3>' +
+        '<p>' + S.teams.length + ' teams · ' + scored + ' of ' + poolGames.length + ' pool games scored · ' +
+        (t.pools_finalized ? 'pools finalized' : 'pools open') + (t.is_current ? ' · shown on the site' : ' · not shown on the site') + '</p>';
+      if (!t.is_current) html += '<button type="button" data-act="make-current">Show this tournament on the site</button>';
+      html += '</div>';
+
+      html += '<div class="hub-panel"><h3>Settings</h3>' +
+        '<label>Name<input id="set-name" type="text" value="' + esc(t.name) + '"></label>' +
+        '<label>Date<input id="set-date" type="text" placeholder="YYYY-MM-DD (leave blank if TBD)" value="' + esc(t.event_date || '') + '"></label>' +
+        '<label>Status<select id="set-status" class="hub-select">' +
+          opt('setup', 'Setting up', t.status === 'setup') + opt('pool_play', 'Pool play', t.status === 'pool_play') +
+          opt('playoffs', 'Playoffs', t.status === 'playoffs') + opt('complete', 'Complete', t.status === 'complete') +
+        '</select></label>' +
+        '<p><label><input id="set-entry" type="checkbox"' + (t.entry_open ? ' checked' : '') + '> Players can enter scores</label><br>' +
+        '<label><input id="set-locked" type="checkbox"' + (t.locked ? ' checked' : '') + '> Lock the tournament (read-only for everyone)</label></p>' +
+        '<button type="button" class="hub-primary" data-act="save-settings">Save settings</button></div>';
+
+      html += '<div class="hub-panel"><h3>Event code</h3>' +
+        '<p class="hub-muted">The shared code players type to enter scores. At least 6 characters; letters are not case-sensitive. ' +
+        'Setting a new code replaces the old one. Players cannot enter scores until a code is set.</p>' +
+        '<input id="set-code" type="text" autocomplete="off" placeholder="New event code" style="margin-bottom:0.6em">' +
+        '<button type="button" data-act="set-code">Set event code</button></div>';
+    } else {
+      html += '<div class="hub-panel"><p>There is no tournament yet. Create one below.</p></div>';
+    }
+    html += '<div class="hub-panel"><h3>New tournament</h3>' +
+      '<input id="new-name" type="text" placeholder="Name, e.g. Len\'s Bday Tournament" style="margin-bottom:0.6em">' +
+      '<button type="button" data-act="new-tournament">Create tournament</button></div>';
+    return html;
+  }
+
+  // ---- Teams and schedule
+
+  function teamsView() {
+    var t = S.tournament;
+    if (!t) return '<p>Create a tournament first.</p>';
+    var html = '';
+    var sorted = S.teams.slice().sort(function (a, b) {
+      var pa = a.pool || 'Z', pb = b.pool || 'Z';
+      return pa === pb ? (a.slot || 9) - (b.slot || 9) : (pa < pb ? -1 : 1);
+    });
+    html += '<div class="hub-panel"><h3>Teams (' + S.teams.length + ')</h3>';
+    sorted.forEach(function (tm) {
+      var pools = '<option value="">No pool</option>' + POOLS.map(function (p) { return opt(p, 'Pool ' + p, tm.pool === p); }).join('');
+      var slots = '<option value="">-</option>' + [1, 2, 3, 4, 5].map(function (n) { return opt(String(n), 'Slot ' + n, tm.slot === n); }).join('');
+      html += '<div class="hub-game" data-team="' + esc(tm.id) + '"><div class="hub-game-row">' +
+        '<div class="hub-game-teams"><input class="tm-name" type="text" value="' + esc(tm.name) + '" aria-label="Team name">' +
+        '<div><select class="tm-pool hub-select" aria-label="Pool">' + pools + '</select>' +
+        '<select class="tm-slot hub-select" aria-label="Slot">' + slots + '</select></div></div>' +
+        '<div class="hub-game-act"><button type="button" data-act="team-save" data-id="' + esc(tm.id) + '">Save</button> ' +
+        '<button type="button" data-act="team-delete" data-id="' + esc(tm.id) + '">Delete</button></div></div></div>';
+    });
+    html += '</div>';
+
+    html += '<div class="hub-panel"><h3>Add a team</h3>' +
+      '<input id="add-name" type="text" placeholder="Team name" style="margin-bottom:0.6em">' +
+      '<div class="hub-entry-scores"><select id="add-pool" class="hub-select"><option value="">No pool</option>' +
+        POOLS.map(function (p) { return opt(p, 'Pool ' + p); }).join('') + '</select>' +
+      '<select id="add-slot" class="hub-select"><option value="">-</option>' +
+        [1, 2, 3, 4, 5].map(function (n) { return opt(String(n), 'Slot ' + n); }).join('') + '</select></div>' +
+      '<button type="button" data-act="team-add">Add team</button></div>';
+
+    var poolGames = S.matches.filter(function (m) { return m.stage === 'pool'; });
+    var ready = POOLS.every(function (p) {
+      var slots = D.byPool[p].map(function (x) { return x.slot; }).join(',');
+      return slots === '1,2,3,4,5';
+    });
+    html += '<div class="hub-panel"><h3>Pool schedule</h3>';
+    if (poolGames.length) {
+      var anyScore = poolGames.some(hasScore);
+      html += '<p>' + poolGames.length + ' pool games are set up (each pool on its own court).</p>';
+      if (!anyScore && !t.pools_finalized) {
+        html += confirmOr('schedule-delete', 'Delete the schedule', 'This deletes all pool games so they can be regenerated.');
+      } else {
+        html += '<p class="hub-muted">The schedule is locked in because scores have been entered.</p>';
+      }
+    } else if (ready) {
+      html += '<p>All four pools have five teams. Each pool plays 10 games on its own court (A: court 1, B: court 2, C: court 3, D: court 4), ' +
+        'in an order where nobody plays two games in a row.</p><button type="button" class="hub-primary" data-act="schedule-create">Create pool schedule</button>';
+    } else {
+      html += '<p class="hub-muted">Each pool needs exactly five teams, in slots 1 to 5, before the schedule can be created.</p>';
+    }
+    return html + '</div>';
+  }
+
+  // A two-step button: first click asks, second confirms.
+  function confirmOr(action, label, warning, danger) {
+    if (S.confirm === action) {
+      return '<div class="hub-notice is-error"><span>' + esc(warning) + ' Are you sure?</span>' +
+        '<span><button type="button" class="hub-primary" data-act="' + action + '-yes">Yes, do it</button> ' +
+        '<button type="button" data-act="confirm-cancel">Cancel</button></span></div>';
+    }
+    return '<button type="button" data-act="' + action + '"' + (danger ? '' : '') + '>' + esc(label) + '</button>';
+  }
+
+  // ---- Games
+
+  function gameInfo(m) {
+    if (m.stage === 'pool') {
+      return { title: 'Pool ' + m.pool + ' · #' + m.game_number, a: teamName(m.team_a), b: teamName(m.team_b), ready: true };
+    }
+    var g = (D.bracketGames[m.stage] || []).filter(function (x) { return x.id === m.bracket_game; })[0];
+    var tpl = L.bracketTemplate(m.stage).filter(function (x) { return x.id === m.bracket_game; })[0];
+    return {
+      title: gameTitle(m.bracket_game),
+      a: g && g.teamA ? teamName(g.teamA) : slotLabel(tpl.a),
+      b: g && g.teamB ? teamName(g.teamB) : slotLabel(tpl.b),
+      ready: !!(g && g.teamA && g.teamB)
+    };
+  }
+
+  function gamesView() {
+    if (!S.tournament) return '<p>Create a tournament first.</p>';
+    var filters = POOLS.map(function (p) { return [p, 'Pool ' + p]; });
+    if (S.tournament.pools_finalized) filters = filters.concat([['winners', 'Winners bracket'], ['losers', 'Losers bracket']]);
+    if (!filters.some(function (f) { return f[0] === S.gameFilter; })) S.gameFilter = 'A';
+    var html = '<div class="hub-tabs">';
+    filters.forEach(function (f) {
+      html += '<button type="button" class="hub-tab' + (S.gameFilter === f[0] ? ' is-active' : '') + '" data-act="game-filter" data-filter="' + f[0] + '">' + f[1] + '</button>';
+    });
+    html += '</div>';
+    var list = S.matches.filter(function (m) {
+      return POOLS.indexOf(S.gameFilter) >= 0 ? (m.stage === 'pool' && m.pool === S.gameFilter) : m.stage === S.gameFilter;
+    });
+    if (POOLS.indexOf(S.gameFilter) >= 0) list.sort(function (a, b) { return a.game_number - b.game_number; });
+    else list.sort(function (a, b) { return a.bracket_game < b.bracket_game ? -1 : 1; });
+    if (!list.length) return html + '<p class="hub-muted">No games here yet.</p>';
+    html += '<p class="hub-muted">Changes made here are logged and bypass the event code and the locks.</p>';
+    list.forEach(function (m) {
+      var gi = gameInfo(m);
+      var scored = hasScore(m);
+      html += '<div class="hub-game"><div class="hub-game-row"><div class="hub-game-no">' + esc(gi.title) + '</div>' +
+        '<div class="hub-game-teams"><div class="' + (scored && m.score_a > m.score_b ? 'is-win' : '') + '"><span>' + esc(gi.a) + '</span><span class="hub-score">' + (scored ? m.score_a : '') + '</span></div>' +
+        '<div class="' + (scored && m.score_b > m.score_a ? 'is-win' : '') + '"><span>' + esc(gi.b) + '</span><span class="hub-score">' + (scored ? m.score_b : '') + '</span></div>' +
+        ((m.is_forfeit ? '<span class="hub-tag">Forfeit</span>' : '') + (m.edit_count > 0 ? '<span class="hub-tag">Edited ' + m.edit_count + 'x</span>' : '')) + '</div>' +
+        '<div class="hub-game-act">' + (gi.ready ? '<button type="button" data-act="game-edit" data-id="' + esc(m.id) + '">' + (scored ? 'Change' : 'Enter') + '</button>' : '<span class="hub-why">Waiting on earlier games.</span>') + '</div></div>';
+      if (S.editId === m.id && gi.ready) {
+        html += '<div class="hub-entry"><div class="hub-entry-scores">' +
+          '<label>' + esc(gi.a) + '<input id="gm-a" type="text" inputmode="numeric" value="' + (scored ? m.score_a : '') + '"></label>' +
+          '<label>' + esc(gi.b) + '<input id="gm-b" type="text" inputmode="numeric" value="' + (scored ? m.score_b : '') + '"></label></div>' +
+          '<input id="gm-note" class="hub-name" type="text" placeholder="Reason (optional, saved in the log)">' +
+          '<div class="hub-entry-actions"><button type="button" class="hub-primary" data-act="game-save" data-id="' + esc(m.id) + '">Save</button>' +
+          '<button type="button" data-act="game-clear" data-id="' + esc(m.id) + '">Clear score</button>' +
+          '<button type="button" data-act="game-cancel">Cancel</button>' +
+          '<button type="button" class="hub-link" data-act="game-forfeit" data-side="a">' + esc(gi.a) + ' forfeits</button>' +
+          '<button type="button" class="hub-link" data-act="game-forfeit" data-side="b">' + esc(gi.b) + ' forfeits</button></div>' +
+          '<div class="hub-entry-msg" id="gm-msg"></div></div>';
+      }
+      html += '</div>';
+    });
+    return html;
+  }
+
+  // ---- Ties and finalize
+
+  function tieForm(scope, title, teamIds) {
+    var html = '<div class="hub-panel" data-scope="' + scope + '" data-teams="' + teamIds.join(',') + '"><h3>' + esc(title) + '</h3>' +
+      '<p>These teams are still tied after every rule. Number them 1 to ' + teamIds.length + ' (1 ranks highest).</p>';
+    teamIds.forEach(function (id) {
+      html += '<div class="hub-entry-scores"><label style="flex:3">' + esc(teamName(id)) + '</label>' +
+        '<input class="tie-order" data-team="' + esc(id) + '" type="text" inputmode="numeric" style="flex:1" aria-label="Order for ' + esc(teamName(id)) + '"></div>';
+    });
+    return html + '<button type="button" class="hub-primary" data-act="tie-save">Save decision</button></div>';
+  }
+
+  function finalizeView() {
+    var t = S.tournament;
+    if (!t) return '<p>Create a tournament first.</p>';
+    var html = '';
+    var anyOpen = false;
+
+    POOLS.forEach(function (p) {
+      var st = D.standings[p];
+      if (st && st.needsManual) {
+        st.unresolvedGroups.forEach(function (g) { anyOpen = true; html += tieForm('pool', 'Pool ' + p + ' tie', g); });
+      }
+    });
+    if (D.seeds && !D.seeds.ready) {
+      D.seeds.blockers.forEach(function (b) {
+        if (b.type === 'cross-pool-tie') {
+          anyOpen = true;
+          html += tieForm('cross', 'Seeding tie (place ' + b.place + ' across pools)', b.teams);
+        }
+      });
+    }
+
+    if (S.manualRows.length) {
+      html += '<div class="hub-panel"><h3>Decisions you have made</h3>';
+      S.manualRows.forEach(function (r) {
+        html += '<div class="hub-game-row"><div class="hub-game-teams">' + esc(teamName(r.team_id)) + ' · ' + (r.scope === 'pool' ? 'pool tie' : 'seeding tie') +
+          ' order ' + r.order_no + '</div><div class="hub-game-act"><button type="button" data-act="tie-clear" data-team="' + esc(r.team_id) + '" data-scope="' + r.scope + '">Remove</button></div></div>';
+      });
+      html += '</div>';
+    }
+
+    // Readiness
+    html += '<div class="hub-panel"><h3>Finalize pool play</h3>';
+    if (t.pools_finalized) {
+      html += '<p>Pool play is finalized and the brackets are live.</p>' +
+        confirmOr('reopen', 'Reopen pool play', 'This removes the brackets so pool scores can be changed. Any bracket scores entered will be lost.');
+    } else if (!S.matches.some(function (m) { return m.stage === 'pool'; })) {
+      html += '<p class="hub-muted">Create the pool schedule first (Teams &amp; schedule tab).</p>';
+    } else {
+      var open = [];
+      POOLS.forEach(function (p) {
+        if (!D.standings[p].complete) {
+          var left = D.poolMatches[p].filter(function (m) { return !hasScore(m); }).length;
+          open.push('Pool ' + p + ' still has ' + left + ' game' + (left === 1 ? '' : 's') + ' without a score.');
+        }
+      });
+      if (anyOpen) open.push('A tie above needs your decision.');
+      if (open.length) {
+        html += '<p>Not ready yet:</p><ul>' + open.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>';
+      } else if (D.seeds && D.seeds.ready) {
+        html += '<p>All pools are complete and every tie is settled. Seeds:</p>' +
+          '<p><strong>Winners bracket:</strong> ' + D.seeds.winnersSeeds.map(function (id, i) { return (i + 1) + '. ' + esc(teamName(id)); }).join(' · ') + '</p>' +
+          '<p><strong>Losers bracket:</strong> ' + D.seeds.losersSeeds.map(function (id, i) { return (i + 1) + '. ' + esc(teamName(id)); }).join(' · ') + '</p>' +
+          confirmOr('finalize', 'Finalize pools and create the brackets', 'Pool scores will be frozen for players.');
+      }
+    }
+    return html + '</div>';
+  }
+
+  // ---- Activity
+
+  function activityView() {
+    if (!S.tournament) return '<p>Create a tournament first.</p>';
+    if (!S.log.length) return '<p class="hub-muted">No score changes yet.</p>';
+    var html = '<table class="hub-table"><thead><tr><th>When</th><th>Game</th><th>Change</th><th>By</th></tr></thead><tbody>';
+    S.log.forEach(function (x) {
+      var m = D.matchById[x.match_id];
+      var gi = m ? gameInfo(m) : { title: '(deleted game)', a: '', b: '' };
+      var was = x.old_a === null ? 'no score' : x.old_a + '-' + x.old_b;
+      var now = x.new_a === null ? 'cleared' : x.new_a + '-' + x.new_b + (x.is_forfeit ? ' (forfeit)' : '');
+      html += '<tr><td>' + esc(new Date(x.created_at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })) + '</td>' +
+        '<td>' + esc(gi.title) + '<br><small>' + esc(gi.a) + ' vs ' + esc(gi.b) + '</small></td>' +
+        '<td>' + esc(was) + ' → ' + esc(now) + '</td>' +
+        '<td>' + esc(x.entered_by || x.source) + (x.note ? '<br><small>' + esc(x.note) + '</small>' : '') + '</td></tr>';
+    });
+    return html + '</tbody></table>';
+  }
+
+  // ----------------------------------------------------------------- render
+
+  function render() {
+    if (!root) return;
+    if (S.booting) { root.innerHTML = '<p>Loading...</p>'; return; }
+    if (!S.session) {
+      root.innerHTML = (S.flash ? flashHtml() : '') + loginView();
+      return;
+    }
+    derive();
+    var html = topBar() + (S.flash ? flashHtml() : '') + tabs();
+    if (S.view === 'overview') html += overviewView();
+    else if (S.view === 'teams') html += teamsView();
+    else if (S.view === 'games') html += gamesView();
+    else if (S.view === 'finalize') html += finalizeView();
+    else html += activityView();
+    root.innerHTML = html;
+  }
+
+  function flashHtml() {
+    return '<div class="hub-notice' + (S.flash.error ? ' is-error' : '') + '"><span>' + esc(S.flash.text) + '</span>' +
+      '<button type="button" data-act="dismiss">OK</button></div>';
+  }
+
+  // ---------------------------------------------------------------- actions
+
+  function intOrNull(v) { v = String(v).trim(); return /^\d{1,3}$/.test(v) ? parseInt(v, 10) : null; }
+
+  function login() {
+    var email = val('adm-email').trim();
+    var pass = val('adm-pass');
+    if (!email || !pass) { flash('Enter your email and password.', true); render(); return; }
+    authToken('password', { email: email, password: pass }).then(function (j) {
+      storeSession(j);
+      return rpc('is_admin');
+    }).then(function (isAdmin) {
+      if (isAdmin !== true) {
+        signOut();
+        throw new Error('That account is not set up as a host.');
+      }
+      S.flash = null;
+      return loadAll();
+    }).catch(function (e) {
+      flash(e.message, true);
+    }).then(render);
+  }
+
+  function teamRow(id) {
+    var el = document.querySelector('[data-team="' + id + '"]');
+    return el;
+  }
+
+  function saveTeam(id) {
+    var row = teamRow(id);
+    var pool = row.querySelector('.tm-pool').value || null;
+    var slot = row.querySelector('.tm-slot').value ? parseInt(row.querySelector('.tm-slot').value, 10) : null;
+    var name = row.querySelector('.tm-name').value.trim();
+    if (!name) { flash('A team needs a name.', true); render(); return; }
+    if ((pool === null) !== (slot === null)) { flash('Choose both a pool and a slot, or neither.', true); render(); return; }
+    act(function () {
+      return request('/rest/v1/teams?id=eq.' + id, 'PATCH', { name: name, pool: pool, slot: slot });
+    }, 'Team saved.');
+  }
+
+  function addTeam() {
+    var name = val('add-name').trim();
+    var pool = val('add-pool') || null;
+    var slot = val('add-slot') ? parseInt(val('add-slot'), 10) : null;
+    if (!name) { flash('A team needs a name.', true); render(); return; }
+    if ((pool === null) !== (slot === null)) { flash('Choose both a pool and a slot, or neither.', true); render(); return; }
+    act(function () {
+      return request('/rest/v1/teams', 'POST', { tournament_id: S.tid, name: name, pool: pool, slot: slot });
+    }, 'Team added.');
+  }
+
+  function createSchedule() {
+    var rows = [];
+    POOLS.forEach(function (p, pi) {
+      var ids = D.byPool[p].map(function (t) { return t.id; });
+      L.generatePoolSchedule(ids, pi + 1).forEach(function (g) {
+        rows.push({ tournament_id: S.tid, stage: 'pool', pool: p, game_number: g.gameNumber, court: g.court, team_a: g.teamA, team_b: g.teamB });
+      });
+    });
+    act(function () { return request('/rest/v1/matches', 'POST', rows); }, 'Created ' + rows.length + ' pool games.');
+  }
+
+  function saveGame(id, clear) {
+    var m = D.matchById[id];
+    var a = null, b = null;
+    if (!clear) {
+      a = intOrNull(val('gm-a')); b = intOrNull(val('gm-b'));
+      var v = a === null || b === null ? { valid: false, reason: 'Enter both scores.' } : L.validateScore(a, b);
+      if (!v.valid) { var msg = $('gm-msg'); if (msg) { msg.textContent = v.reason; msg.className = 'hub-entry-msg is-bad'; } return; }
+    }
+    var forfeit = !clear && S.forfeitFlag === true && ((a === 21 && b === 0) || (a === 0 && b === 21));
+    act(function () {
+      return rpc('admin_set_score', { p_match_id: id, p_score_a: a, p_score_b: b, p_forfeit: forfeit, p_note: val('gm-note').trim() || null });
+    }, clear ? 'Score cleared.' : 'Score saved.').then(function () { S.editId = null; S.forfeitFlag = false; render(); });
+    void m;
+  }
+
+  function saveTie(panel) {
+    var scope = panel.getAttribute('data-scope');
+    var ids = panel.getAttribute('data-teams').split(',');
+    var inputs = [].slice.call(panel.querySelectorAll('.tie-order'));
+    var nums = inputs.map(function (i) { return intOrNull(i.value); });
+    var seen = {};
+    var ok = nums.every(function (n) { if (n === null || n < 1 || n > ids.length || seen[n]) return false; seen[n] = true; return true; });
+    if (!ok) { flash('Give each team a different number from 1 to ' + ids.length + '.', true); render(); return; }
+    var rows = inputs.map(function (inp, i) {
+      return { tournament_id: S.tid, scope: scope, team_id: inp.getAttribute('data-team'), order_no: nums[i] };
+    });
+    act(function () {
+      return request('/rest/v1/manual_order?on_conflict=tournament_id,scope,team_id', 'POST', rows,
+        { Prefer: 'resolution=merge-duplicates,return=minimal' });
+    }, 'Decision saved.');
+  }
+
+  function onClick(ev) {
+    var btn = ev.target.closest ? ev.target.closest('[data-act]') : null;
+    if (!btn || !root.contains(btn)) return;
+    var a = btn.getAttribute('data-act');
+    var id = btn.getAttribute('data-id');
+    var tid = S.tid;
+    switch (a) {
+      case 'login': login(); break;
+      case 'logout': signOut(); S.flash = null; render(); break;
+      case 'dismiss': S.flash = null; render(); break;
+      case 'view': S.view = btn.getAttribute('data-view'); S.editId = null; S.confirm = null; S.flash = null; render(); reload(); break;
+      case 'game-filter': S.gameFilter = btn.getAttribute('data-filter'); S.editId = null; render(); reload(); break;
+      case 'refresh': S.flash = null; S.editId = null; S.confirm = null; reload(); break;
+      case 'confirm-cancel': S.confirm = null; render(); break;
+
+      case 'make-current':
+        act(function () {
+          return request('/rest/v1/tournaments?is_current=eq.true', 'PATCH', { is_current: false })
+            .then(function () { return request('/rest/v1/tournaments?id=eq.' + tid, 'PATCH', { is_current: true }); });
+        }, 'This tournament is now the one shown on the site.');
+        break;
+      case 'save-settings': {
+        var name = val('set-name').trim();
+        var date = val('set-date').trim();
+        if (!name) { flash('The tournament needs a name.', true); render(); break; }
+        if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) { flash('Use the date format YYYY-MM-DD, or leave it blank.', true); render(); break; }
+        act(function () {
+          return request('/rest/v1/tournaments?id=eq.' + tid, 'PATCH', {
+            name: name, event_date: date || null, status: val('set-status'),
+            entry_open: $('set-entry').checked, locked: $('set-locked').checked
+          });
+        }, 'Settings saved.');
+        break;
+      }
+      case 'set-code': {
+        var code = val('set-code');
+        if (code.trim().length < 6) { flash('The event code must be at least 6 characters.', true); render(); break; }
+        act(function () { return rpc('set_event_code', { p_tournament_id: tid, p_code: code }); }, 'Event code updated.');
+        break;
+      }
+      case 'new-tournament': {
+        var nn = val('new-name').trim();
+        if (!nn) { flash('Give the tournament a name.', true); render(); break; }
+        act(function () {
+          return request('/rest/v1/tournaments', 'POST', { name: nn, status: 'setup' }, { Prefer: 'return=representation' })
+            .then(function (rows) { if (rows && rows[0]) S.tid = rows[0].id; });
+        }, 'Tournament created.');
+        break;
+      }
+
+      case 'team-save': saveTeam(id); break;
+      case 'team-add': addTeam(); break;
+      case 'team-delete':
+        act(function () { return request('/rest/v1/teams?id=eq.' + id, 'DELETE'); }, 'Team deleted.');
+        break;
+      case 'schedule-create': createSchedule(); break;
+      case 'schedule-delete': S.confirm = 'schedule-delete'; render(); break;
+      case 'schedule-delete-yes':
+        act(function () { return request('/rest/v1/matches?tournament_id=eq.' + tid + '&stage=eq.pool', 'DELETE'); }, 'Schedule deleted.');
+        break;
+
+      case 'game-edit': S.editId = id; S.forfeitFlag = false; render(); break;
+      case 'game-cancel': S.editId = null; render(); break;
+      case 'game-save': saveGame(id, false); break;
+      case 'game-clear': saveGame(id, true); break;
+      case 'game-forfeit':
+        $('gm-a').value = btn.getAttribute('data-side') === 'a' ? '0' : '21';
+        $('gm-b').value = btn.getAttribute('data-side') === 'a' ? '21' : '0';
+        S.forfeitFlag = true;
+        break;
+
+      case 'tie-save': saveTie(btn.closest('[data-scope]')); break;
+      case 'tie-clear':
+        act(function () {
+          return request('/rest/v1/manual_order?tournament_id=eq.' + tid + '&scope=eq.' + btn.getAttribute('data-scope') +
+            '&team_id=eq.' + btn.getAttribute('data-team'), 'DELETE');
+        }, 'Decision removed.');
+        break;
+
+      case 'finalize': S.confirm = 'finalize'; render(); break;
+      case 'finalize-yes':
+        act(function () { return rpc('finalize_pools', { p_tournament_id: tid }); }, 'Pools finalized. The brackets are live.');
+        break;
+      case 'reopen': S.confirm = 'reopen'; render(); break;
+      case 'reopen-yes':
+        act(function () { return rpc('reopen_pools', { p_tournament_id: tid, p_force: true }); }, 'Pool play reopened.');
+        break;
+      default: break;
+    }
+  }
+
+  function onChange(ev) {
+    if (ev.target.id === 'adm-tournament') {
+      S.tid = ev.target.value;
+      S.editId = null;
+      act(function () { return null; }, null);
+    }
+  }
+
+  function onKeydown(ev) {
+    if (ev.key === 'Enter' && /^adm-(email|pass)$/.test(ev.target.id)) { ev.preventDefault(); login(); }
+  }
+
+  // ------------------------------------------------------------------- boot
+
+  function boot() {
+    root = document.getElementById('admin-root');
+    if (!root) return;
+    root.addEventListener('click', onClick);
+    root.addEventListener('change', onChange);
+    root.addEventListener('keydown', onKeydown);
+    var saved = null;
+    try { saved = JSON.parse(ssGet(SESSION_KEY) || 'null'); } catch (e) { saved = null; }
+    if (!saved) { S.booting = false; render(); return; }
+    S.session = saved;
+    rpc('is_admin').then(function (isAdmin) {
+      if (isAdmin !== true) { signOut(); return null; }
+      return loadAll();
+    }).catch(function () { signOut(); }).then(function () { S.booting = false; render(); });
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
+  window.__admin = { state: S };
+})();

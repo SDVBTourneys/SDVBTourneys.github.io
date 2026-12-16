@@ -255,60 +255,20 @@
   // ------------------------------------------------------------- derivation
 
   function derive() {
-    var d = {
-      teamById: {}, byPool: {}, poolMatches: {}, standings: {}, seeds: null,
-      brackets: {}, bracketGames: {}, bracketRow: {}, matchById: {}, matches: []
-    };
-    POOLS.forEach(function (p) { d.byPool[p] = []; });
-    state.teams.forEach(function (t) {
-      d.teamById[t.id] = t;
-      if (t.pool && d.byPool[t.pool]) d.byPool[t.pool].push(t);
-    });
-    POOLS.forEach(function (p) { d.byPool[p].sort(function (a, b) { return a.slot - b.slot; }); });
-
     var pending = {};
     state.queue.forEach(function (it) { pending[it.matchId] = it; });
-    d.matches = state.matches.map(function (m) {
+    var matches = state.matches.map(function (m) {
       var c = Object.assign({}, m);
       var it = pending[m.id];
       if (it) { c.score_a = it.a; c.score_b = it.b; c.is_forfeit = !!it.forfeit; c.pending = true; }
       return c;
     });
-    d.matches.forEach(function (m) { d.matchById[m.id] = m; });
-
-    var allRows = true;
-    POOLS.forEach(function (p) {
-      var ms = d.matches.filter(function (m) { return m.stage === 'pool' && m.pool === p; })
-        .sort(function (a, b) { return a.game_number - b.game_number; });
-      d.poolMatches[p] = ms;
-      var ids = d.byPool[p].map(function (t) { return t.id; });
-      try {
-        d.standings[p] = L.poolStandings(ids, ms.map(function (m) {
-          return { teamA: m.team_a, teamB: m.team_b, scoreA: m.score_a, scoreB: m.score_b };
-        }), { manualOrder: state.manual.pool });
-      } catch (e) {
-        d.standings[p] = { rows: [], complete: false, provisional: true, needsManual: false, unresolvedGroups: [] };
-      }
-      if (d.standings[p].rows.length !== 5) allRows = false;
+    return L.deriveTournament({
+      teams: state.teams,
+      matches: matches,
+      manual: state.manual,
+      poolsFinalized: !!(state.tournament && state.tournament.pools_finalized)
     });
-
-    if (allRows) d.seeds = L.seedBrackets(d.standings, { manualOrder: state.manual.cross });
-
-    var t = state.tournament;
-    if (t && t.pools_finalized && d.seeds && d.seeds.ready) {
-      ['winners', 'losers'].forEach(function (kind) {
-        var results = {};
-        d.matches.forEach(function (m) {
-          if (m.stage !== kind) return;
-          d.bracketRow[m.bracket_game] = m;
-          if (hasScore(m)) results[m.bracket_game] = { scoreA: m.score_a, scoreB: m.score_b };
-        });
-        var b = L.buildBracket(kind, kind === 'winners' ? d.seeds.winnersSeeds : d.seeds.losersSeeds, d.seeds.poolOf);
-        d.brackets[kind] = b;
-        d.bracketGames[kind] = L.resolveBracket(b, results);
-      });
-    }
-    return d;
   }
 
   // A pool game, or a resolved bracket game, as one uniform shape for display.

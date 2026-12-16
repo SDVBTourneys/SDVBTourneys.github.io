@@ -438,7 +438,74 @@
     });
   }
 
+  // ---------------------------------------------------------------------
+  // Everything the hub and the admin page need, from raw database rows
+  // ---------------------------------------------------------------------
+
+  var POOL_NAMES = ['A', 'B', 'C', 'D'];
+
+  /**
+   * input: {
+   *   teams:   [{ id, name, pool, slot }],
+   *   matches: [{ id, stage, pool, game_number, bracket_game, team_a, team_b, score_a, score_b }],
+   *   manual:  { pool: { teamId: n }, cross: { teamId: n } },
+   *   poolsFinalized: boolean
+   * }
+   * Returns standings per pool, bracket seeds, and (once pools are finalized and
+   * seeding has no open ties) both resolved brackets.
+   */
+  function deriveTournament(input) {
+    var manual = input.manual || { pool: {}, cross: {} };
+    var matches = input.matches || [];
+    var d = {
+      teamById: {}, byPool: {}, poolMatches: {}, standings: {}, seeds: null,
+      brackets: {}, bracketGames: {}, bracketRow: {}, matchById: {}, matches: matches
+    };
+    POOL_NAMES.forEach(function (p) { d.byPool[p] = []; });
+    (input.teams || []).forEach(function (t) {
+      d.teamById[t.id] = t;
+      if (t.pool && d.byPool[t.pool]) d.byPool[t.pool].push(t);
+    });
+    POOL_NAMES.forEach(function (p) { d.byPool[p].sort(function (a, b) { return a.slot - b.slot; }); });
+    matches.forEach(function (m) { d.matchById[m.id] = m; });
+
+    var scored = function (m) { return m.score_a !== null && m.score_a !== undefined; };
+    var allFive = true;
+    POOL_NAMES.forEach(function (p) {
+      var ms = matches.filter(function (m) { return m.stage === 'pool' && m.pool === p; })
+        .sort(function (a, b) { return a.game_number - b.game_number; });
+      d.poolMatches[p] = ms;
+      var ids = d.byPool[p].map(function (t) { return t.id; });
+      try {
+        d.standings[p] = poolStandings(ids, ms.map(function (m) {
+          return { teamA: m.team_a, teamB: m.team_b, scoreA: m.score_a, scoreB: m.score_b };
+        }), { manualOrder: manual.pool });
+      } catch (e) {
+        d.standings[p] = { rows: [], complete: false, provisional: true, needsManual: false, unresolvedGroups: [] };
+      }
+      if (d.standings[p].rows.length !== 5) allFive = false;
+    });
+
+    if (allFive) d.seeds = seedBrackets(d.standings, { manualOrder: manual.cross });
+
+    if (input.poolsFinalized && d.seeds && d.seeds.ready) {
+      ['winners', 'losers'].forEach(function (kind) {
+        var results = {};
+        matches.forEach(function (m) {
+          if (m.stage !== kind) return;
+          d.bracketRow[m.bracket_game] = m;
+          if (scored(m)) results[m.bracket_game] = { scoreA: m.score_a, scoreB: m.score_b };
+        });
+        var seeds = kind === 'winners' ? d.seeds.winnersSeeds : d.seeds.losersSeeds;
+        d.brackets[kind] = buildBracket(kind, seeds, d.seeds.poolOf);
+        d.bracketGames[kind] = resolveBracket(d.brackets[kind], results);
+      });
+    }
+    return d;
+  }
+
   return {
+    deriveTournament: deriveTournament,
     WIN_SCORE: WIN_SCORE,
     validateScore: validateScore,
     poolStandings: poolStandings,

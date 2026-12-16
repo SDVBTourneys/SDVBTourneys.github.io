@@ -363,3 +363,75 @@ test('pool schedule: 10 games, every pairing once, nobody plays back-to-back', (
 test('pool schedule requires exactly five teams', () => {
   assert.throws(() => L.generatePoolSchedule(['A', 'B', 'C'], 1));
 });
+
+// ---------------------------------------------------------------------------
+// deriveTournament (shared by the hub and the admin page)
+// ---------------------------------------------------------------------------
+
+function dbRows(skipLast, manualCross) {
+  const margins = { A: 10, B: 12, C: 14, D: 16 };
+  const teams = [];
+  const matches = [];
+  let n = 0;
+  for (const p of Object.keys(margins)) {
+    const ids = [1, 2, 3, 4, 5].map((s) => `${p}${s}`);
+    ids.forEach((id, i) => teams.push({ id, name: id, pool: p, slot: i + 1 }));
+    L.generatePoolSchedule(ids, 1).forEach((x, i) => {
+      const done = !(skipLast === p && i === 9);
+      matches.push({
+        id: 'm' + (n++), stage: 'pool', pool: p, game_number: x.gameNumber,
+        team_a: x.teamA, team_b: x.teamB,
+        score_a: done ? 21 : null, score_b: done ? margins[p] : null
+      });
+    });
+  }
+  return { teams, matches };
+}
+
+test('deriveTournament: standings and seeds for a finished set of pools', () => {
+  const { teams, matches } = dbRows();
+  const d = L.deriveTournament({ teams, matches, poolsFinalized: false });
+  assert.equal(d.standings.A.complete, true);
+  assert.equal(d.seeds.ready, true);
+  assert.deepEqual(d.brackets, {}, 'no brackets before pools are finalized');
+});
+
+test('deriveTournament: brackets appear once pools are finalized and bracket rows exist', () => {
+  const { teams, matches } = dbRows();
+  L.bracketTemplate('winners').concat(L.bracketTemplate('losers')).forEach((g) => {
+    matches.push({ id: g.id, stage: g.id[0] === 'W' ? 'winners' : 'losers', bracket_game: g.id, score_a: null, score_b: null });
+  });
+  const d = L.deriveTournament({ teams, matches, poolsFinalized: true });
+  assert.equal(d.bracketGames.winners.length, 11);
+  assert.equal(d.bracketGames.losers.length, 7);
+  assert.equal(d.bracketGames.winners.find((x) => x.id === 'W-QF-1').teamA, 'A1');
+  assert.ok(d.bracketRow['W-F']);
+});
+
+test('deriveTournament: an unfinished pool blocks seeding', () => {
+  const { teams, matches } = dbRows('C');
+  const d = L.deriveTournament({ teams, matches, poolsFinalized: true });
+  assert.equal(d.seeds.ready, false);
+  assert.deepEqual(d.seeds.blockers, [{ type: 'pool-incomplete', pool: 'C' }]);
+  assert.deepEqual(d.bracketGames, {});
+});
+
+test('deriveTournament: identical pools tie across pools until the host decides', () => {
+  const { teams, matches } = dbRows();
+  matches.forEach((m) => { m.score_b = 10; });
+  let d = L.deriveTournament({ teams, matches, poolsFinalized: false });
+  assert.equal(d.seeds.ready, false);
+  assert.equal(d.seeds.blockers[0].type, 'cross-pool-tie');
+  const manual = { pool: {}, cross: { D1: 1, C1: 2, B1: 3, A1: 4 } };
+  // Each place has its own tie; give all places an order.
+  for (let place = 1; place <= 5; place++) ['D', 'C', 'B', 'A'].forEach((p, i) => { manual.cross[p + place] = i + 1; });
+  d = L.deriveTournament({ teams, matches, manual, poolsFinalized: false });
+  assert.equal(d.seeds.ready, true);
+  assert.deepEqual(d.seeds.winnersSeeds.slice(0, 4), ['D1', 'C1', 'B1', 'A1']);
+});
+
+test('deriveTournament: pools without five teams do not crash', () => {
+  const d = L.deriveTournament({ teams: [], matches: [], poolsFinalized: false });
+  assert.equal(d.seeds, null);
+  assert.equal(d.standings.A.rows.length, 0);
+});
