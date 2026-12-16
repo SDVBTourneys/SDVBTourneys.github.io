@@ -551,7 +551,7 @@
       act = '<span class="hub-why">' + esc(why) + '</span>';
     }
     var no = label !== undefined ? label : (m.stage === 'pool' ? '#' + m.game_number : '');
-    return '<div class="hub-game' + (mine ? ' is-mine' : '') + (scored ? ' is-final' : '') + '" data-mid="' + esc(m.id) + '">' +
+    return '<div class="hub-game' + (mine ? ' is-mine' : '') + (scored ? ' is-final' : '') + (!why ? ' is-open' : '') + '" data-mid="' + esc(m.id) + '">' +
       '<div class="hub-game-no">' + esc(no) + '</div>' +
       '<div class="hub-game-teams">' +
         '<div class="' + (winA ? 'is-win' : '') + '"><span class="hub-name">' + nameA + '</span><span class="hub-score">' + (scored ? gv.scoreA : '') + '</span></div>' +
@@ -1204,6 +1204,12 @@
 
   function onClick(ev) {
     var btn = ev.target.closest ? ev.target.closest('[data-act]') : null;
+    // Tapping anywhere on a game row that can be scored opens the score pop-up
+    // (the Score / edit button stays the keyboard target).
+    if (!btn && ev.target.closest) {
+      var row = ev.target.closest('.hub-game.is-open');
+      if (row && root.contains(row)) btn = row.querySelector('[data-act="open"]');
+    }
     if (!btn || !(root.contains(btn) || (modal && modal.contains(btn)) || (tabbar && tabbar.contains(btn)))) return;
     var act = btn.getAttribute('data-act');
     if (act === 'tab') {
