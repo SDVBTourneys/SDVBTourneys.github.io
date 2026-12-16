@@ -240,6 +240,19 @@
     return html + '</div>';
   }
 
+  // An on/off switch. Used instead of checkboxes: the site template hides
+  // real checkboxes and only draws its own for one exact HTML layout.
+  function toggle(id, on, label) {
+    return '<button type="button" class="hub-toggle" id="' + id + '" role="switch" aria-checked="' + (on ? 'true' : 'false') +
+      '" data-act="toggle"><span class="hub-toggle-track" aria-hidden="true"><span class="hub-toggle-knob"></span></span>' +
+      '<span class="hub-toggle-label">' + esc(label) + '</span></button>';
+  }
+
+  function isOn(id) {
+    var el = $(id);
+    return !!el && el.getAttribute('aria-checked') === 'true';
+  }
+
   function opt(value, label, selected) {
     return '<option value="' + esc(value) + '"' + (selected ? ' selected' : '') + '>' + esc(label) + '</option>';
   }
@@ -284,8 +297,8 @@
           opt('setup', 'Setting up', t.status === 'setup') + opt('pool_play', 'Pool play', t.status === 'pool_play') +
           opt('playoffs', 'Playoffs', t.status === 'playoffs') + opt('complete', 'Complete', t.status === 'complete') +
         '</select></label>' +
-        '<p><label><input id="set-entry" type="checkbox"' + (t.entry_open ? ' checked' : '') + '> Players can enter scores</label><br>' +
-        '<label><input id="set-locked" type="checkbox"' + (t.locked ? ' checked' : '') + '> Lock the tournament (read-only for everyone)</label></p>' +
+        '<div class="hub-toggles">' + toggle('set-entry', t.entry_open, 'Players can enter scores') +
+        toggle('set-locked', t.locked, 'Lock the tournament (read-only for everyone)') + '</div>' +
         '<button type="button" class="hub-primary" data-act="save-settings">Save settings</button></div>';
 
       html += '<div class="hub-panel"><h3>Event code</h3>' +
@@ -307,7 +320,7 @@
     }
     html += '<div class="hub-panel"><h3>New tournament</h3>' +
       '<input id="new-name" type="text" placeholder="Name, e.g. Len\'s Bday Tournament" style="margin-bottom:0.6em">' +
-      '<p><label><input id="new-test-teams" type="checkbox"> Fill it with the 20 test teams (5 per pool), for testing</label></p>' +
+      '<div class="hub-toggles">' + toggle('new-test-teams', false, 'Fill it with the 20 test teams (5 per pool), for testing') + '</div>' +
       '<button type="button" data-act="new-tournament">Create tournament</button></div>';
     return html;
   }
@@ -699,6 +712,10 @@
       case 'game-filter': S.gameFilter = btn.getAttribute('data-filter'); S.editId = null; render(); reload(); break;
       case 'refresh': S.flash = null; S.editId = null; S.confirm = null; reload(); break;
       case 'confirm-cancel': S.confirm = null; render(); break;
+      case 'toggle':
+        // Flip in place; the value is read when Save or Create is clicked.
+        btn.setAttribute('aria-checked', isOn(btn.id) ? 'false' : 'true');
+        break;
 
       case 'make-current':
         act(function () {
@@ -714,7 +731,7 @@
         act(function () {
           return request('/rest/v1/tournaments?id=eq.' + tid, 'PATCH', {
             name: name, event_date: date || null, status: val('set-status'),
-            entry_open: $('set-entry').checked, locked: $('set-locked').checked
+            entry_open: isOn('set-entry'), locked: isOn('set-locked')
           });
         }, 'Settings saved.');
         break;
@@ -730,7 +747,7 @@
       case 'new-tournament': {
         var nn = val('new-name').trim();
         if (!nn) { flash('Give the tournament a name.', true); render(); break; }
-        var withTeams = !!($('new-test-teams') && $('new-test-teams').checked);
+        var withTeams = isOn('new-test-teams');
         act(function () {
           return request('/rest/v1/tournaments', 'POST', { name: nn, status: 'setup' }, { Prefer: 'return=representation' })
             .then(function (rows) {

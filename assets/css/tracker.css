@@ -223,14 +223,21 @@ html.hub-modal-open, html.hub-modal-open body { overflow: hidden; }
 .hub-change-team .hub-link, .hub-pick-hint .hub-link { font-size: 1em; color: #bfe0ff; }
 .hub-pick-hint { margin-bottom: 1em; }
 
-/* Checkboxes inside their label (host page). The template only draws a box
-   for "checkbox + label", so these were invisible; show the real checkbox. */
-.hub label > input[type="checkbox"] {
-  -moz-appearance: auto; -webkit-appearance: checkbox; appearance: auto;
-  display: inline-block; float: none; opacity: 1; z-index: auto; position: static;
-  width: 1.15em; height: 1.15em; margin: 0 0.6em 0 0; vertical-align: middle; accent-color: #6fcf97; cursor: pointer;
+/* On/off switches (host page), in place of checkboxes */
+.hub-toggles { display: flex; flex-direction: column; align-items: flex-start; gap: 0.5em; margin: 0.4em 0 1em; }
+.hub button.hub-toggle {
+  display: inline-flex; align-items: center; gap: 0.7em; min-height: 0; padding: 0.2em 0;
+  border: 0; background: none; text-align: left; white-space: normal; font-weight: 600; letter-spacing: 0.02em;
 }
-.hub label:has(> input[type="checkbox"]) {
-  display: inline-flex; align-items: center; margin: 0.25em 0; cursor: pointer;
-  text-transform: none; letter-spacing: 0.02em; font-size: 0.95em; font-weight: 600; color: #fff;
+.hub button.hub-toggle:hover { background: none; }
+.hub-toggle-track {
+  position: relative; flex: none; width: 2.6em; height: 1.5em; border-radius: 999px;
+  background: #3d454b; border: 1px solid #6b757c; transition: background-color 0.15s, border-color 0.15s;
 }
+.hub-toggle-knob {
+  position: absolute; top: 0.15em; left: 0.15em; width: 1.1em; height: 1.1em; border-radius: 50%;
+  background: #c4cacf; transition: transform 0.15s, background-color 0.15s;
+}
+.hub-toggle[aria-checked="true"] .hub-toggle-track { background: #6fcf97; border-color: #6fcf97; }
+.hub-toggle[aria-checked="true"] .hub-toggle-knob { transform: translateX(1.1em); background: #fff; }
+.hub-toggle:focus-visible .hub-toggle-track { outline: 2px solid #fff; outline-offset: 2px; }
