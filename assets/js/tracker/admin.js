@@ -378,6 +378,28 @@
     var t = S.tournament;
     if (!t) return '<p>Create a tournament first.</p>';
     var html = '';
+    var poolGames = S.matches.filter(function (m) { return m.stage === 'pool'; });
+    var ready = POOLS.every(function (p) {
+      var slots = D.byPool[p].map(function (x) { return x.slot; }).join(',');
+      return slots === '1,2,3,4,5';
+    });
+    html += '<div class="hub-panel"><h3>Pool schedule</h3>';
+    if (poolGames.length) {
+      var anyScore = poolGames.some(hasScore);
+      html += '<p>' + poolGames.length + ' pool games are set up (each pool on its own court).</p>';
+      if (!anyScore && !t.pools_finalized) {
+        html += confirmOr('schedule-delete', 'Delete the schedule', 'This deletes all pool games so they can be regenerated.');
+      } else {
+        html += '<p class="hub-muted">The schedule is locked in because scores have been entered.</p>';
+      }
+    } else if (ready) {
+      html += '<p>All four pools have five teams. Each pool plays 10 games on its own court (A: court 1, B: court 2, C: court 3, D: court 4), ' +
+        'in an order where nobody plays two games in a row.</p><button type="button" class="hub-primary" data-act="schedule-create">Create pool schedule</button>';
+    } else {
+      html += '<p class="hub-muted">Each pool needs exactly five teams, in slots 1 to 5, before the schedule can be created.</p>';
+    }
+    html += '</div>';
+
     var sorted = S.teams.slice().sort(function (a, b) {
       var pa = a.pool || 'Z', pb = b.pool || 'Z';
       return pa === pb ? (a.slot || 9) - (b.slot || 9) : (pa < pb ? -1 : 1);
@@ -403,27 +425,7 @@
         [1, 2, 3, 4, 5].map(function (n) { return opt(String(n), 'Slot ' + n); }).join('') + '</select></div>' +
       '<button type="button" data-act="team-add">Add team</button></div>';
 
-    var poolGames = S.matches.filter(function (m) { return m.stage === 'pool'; });
-    var ready = POOLS.every(function (p) {
-      var slots = D.byPool[p].map(function (x) { return x.slot; }).join(',');
-      return slots === '1,2,3,4,5';
-    });
-    html += '<div class="hub-panel"><h3>Pool schedule</h3>';
-    if (poolGames.length) {
-      var anyScore = poolGames.some(hasScore);
-      html += '<p>' + poolGames.length + ' pool games are set up (each pool on its own court).</p>';
-      if (!anyScore && !t.pools_finalized) {
-        html += confirmOr('schedule-delete', 'Delete the schedule', 'This deletes all pool games so they can be regenerated.');
-      } else {
-        html += '<p class="hub-muted">The schedule is locked in because scores have been entered.</p>';
-      }
-    } else if (ready) {
-      html += '<p>All four pools have five teams. Each pool plays 10 games on its own court (A: court 1, B: court 2, C: court 3, D: court 4), ' +
-        'in an order where nobody plays two games in a row.</p><button type="button" class="hub-primary" data-act="schedule-create">Create pool schedule</button>';
-    } else {
-      html += '<p class="hub-muted">Each pool needs exactly five teams, in slots 1 to 5, before the schedule can be created.</p>';
-    }
-    return html + '</div>';
+    return html;
   }
 
   // A two-step button: first click asks, second confirms.
