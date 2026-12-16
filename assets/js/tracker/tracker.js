@@ -30,6 +30,7 @@
     view: 'home',
     entry: null,
     picker: null,
+    lastPool: null,
     bracketStart: {},
     askTeam: false,
     unlock: { code: '', busy: false, message: '', bad: false },
@@ -990,19 +991,62 @@
         : '<p>No tournament is active right now. Check back soon!</p>');
       return;
     }
-    var tabs = [['home', 'Home']].concat(POOLS.map(function (p) { return [p, 'Pool ' + p]; }))
-      .concat([['brackets', 'Brackets'], ['team', 'My team']]);
-    html += '<div class="hub-tabs">';
-    tabs.forEach(function (tb) {
-      html += '<button type="button" class="hub-tab' + (state.view === tb[0] ? ' is-active' : '') + '" data-act="tab" data-view="' + tb[0] + '">' + tb[1] + '</button>';
-    });
-    html += '</div>' + unlockPanel();
+    html += navHtml() + unlockPanel();
     if (state.view === 'home') html += renderHome();
     else if (POOLS.indexOf(state.view) >= 0) html += renderPool(state.view);
     else if (state.view === 'brackets') html += renderBrackets();
     else html += renderTeam();
     root.innerHTML = html;
     if (state.entry) renderModal();
+  }
+
+  // -------------------------------------------------------------- navigation
+  //
+  // Four sections in one segmented control; Pools adds a row of pool chips.
+  // The bar sticks to the top of the screen while scrolling.
+
+  function navHtml() {
+    var inPool = POOLS.indexOf(state.view) >= 0;
+    var items = [['home', 'Home'], ['pools', 'Pools'], ['brackets', 'Brackets'], ['team', 'My team']];
+    var html = '<nav class="hub-nav" id="hub-nav" aria-label="Tournament Hub"><div class="hub-seg">';
+    items.forEach(function (it) {
+      var on = it[0] === 'pools' ? inPool : state.view === it[0];
+      html += '<button type="button" class="hub-seg-item' + (on ? ' is-active' : '') + '" data-act="tab" data-view="' + it[0] + '"' +
+        (on ? ' aria-current="page"' : '') + '>' + it[1] + '</button>';
+    });
+    html += '</div>';
+    if (inPool) {
+      html += '<div class="hub-chips">';
+      POOLS.forEach(function (p) {
+        var on = state.view === p;
+        html += '<button type="button" class="hub-chip-pool' + (on ? ' is-active' : '') + '" data-act="tab" data-view="' + p + '"' +
+          (on ? ' aria-current="page"' : '') + '>Pool ' + p + '</button>';
+      });
+      html += '</div>';
+    }
+    return html + '</nav>';
+  }
+
+  // Pools opens on your team's pool, else the last pool you looked at, else A.
+  function defaultPool() {
+    var t = state.myTeam && D && D.teamById[state.myTeam];
+    if (t && POOLS.indexOf(t.pool) >= 0) return t.pool;
+    return state.lastPool || 'A';
+  }
+
+  function goTo(view) {
+    if (view === 'pools') view = POOLS.indexOf(state.view) >= 0 ? state.view : defaultPool();
+    if (POOLS.indexOf(view) >= 0) state.lastPool = view;
+    // If the bar is stuck (you scrolled down), start the new section at the top.
+    var nav = document.getElementById('hub-nav');
+    var anchor = nav && nav.previousElementSibling;
+    var stuck = anchor && anchor.getBoundingClientRect().bottom < 0;
+    state.view = view;
+    render();
+    if (stuck) {
+      var top = document.getElementById('hub-nav').getBoundingClientRect().top + window.pageYOffset;
+      window.scrollTo(0, Math.max(0, top - 1));
+    }
   }
 
   // ----------------------------------------------------------------- events
@@ -1012,8 +1056,7 @@
     if (!btn || !(root.contains(btn) || (modal && modal.contains(btn)))) return;
     var act = btn.getAttribute('data-act');
     if (act === 'tab') {
-      state.view = btn.getAttribute('data-view');
-      render();
+      goTo(btn.getAttribute('data-view'));
     } else if (act === 'open') {
       openEntry(btn.getAttribute('data-id'));
     } else if (act === 'cancel') {
