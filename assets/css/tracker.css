@@ -6,10 +6,16 @@
 .hub { font-size: 0.8rem; line-height: 1.4; text-align: left; }
 .hub * { box-sizing: border-box; }
 .hub h3 { font-size: 1.1em; margin: 0 0 0.6em; letter-spacing: 0.08em; }
+.hub h4 { font-size: 0.9em; margin: 0 0 0.5em; letter-spacing: 0.12em; color: #c4cacf; }
 .hub p { margin: 0 0 0.8em; }
 .hub small, .hub .hub-muted { color: #c4cacf; }
 
-/* Template buttons are uppercase, wide-tracked and tall; tone them down here. */
+/* Colours used across the hub */
+.hub { --hub-w: #6fcf97; --hub-l: #e0b04a; --hub-mine: #5fb4ff; }
+
+/* Template buttons are uppercase, wide-tracked and tall; tone them down here.
+   The template also forces white text with !important, so any light button
+   needs !important on its colour or the label disappears. */
 .hub button {
   height: auto; line-height: 1.2; min-height: 2.6em; padding: 0.5em 1em;
   letter-spacing: 0.04em; text-transform: none; font-weight: 600; font-size: 1em;
@@ -18,14 +24,30 @@
 }
 .hub button:hover { background: #363d43; }
 .hub button:disabled { opacity: 0.45; cursor: not-allowed; }
-.hub button.hub-primary { background: #fff; color: #1b1f22; border-color: #fff; }
+.hub button.hub-primary { background: #fff; color: #1b1f22 !important; border-color: #fff; }
 .hub button.hub-primary:hover { background: #e8ecef; }
 .hub button.hub-link {
   background: none; border: 0; min-height: 0; padding: 0.2em 0; text-decoration: underline;
   font-weight: 400; color: #fff;
 }
 
-/* Top bar: status chip + refresh */
+/* Hub buttons: pill shapes in the template's thin-outline style */
+.hub button.hub-btn {
+  border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.55); background: transparent;
+  min-height: 2.4em; padding: 0.45em 1.2em; font-size: 0.9em; font-weight: 700;
+  letter-spacing: 0.12em; text-transform: uppercase; transition: background-color 0.15s, border-color 0.15s;
+}
+.hub button.hub-btn:hover { background: rgba(255, 255, 255, 0.08); border-color: #fff; }
+.hub button.hub-btn-score { background: #fff; border-color: #fff; color: #1b1f22 !important; }
+.hub button.hub-btn-score:hover { background: #dfe5ea; border-color: #dfe5ea; }
+.hub button.hub-btn-edit {
+  width: 2.4em; min-width: 2.4em; height: 2.4em; padding: 0; letter-spacing: 0;
+  border-color: rgba(255, 255, 255, 0.3); color: #dfe5ea !important; font-size: 0.85em;
+}
+.hub button.hub-btn-wide { flex: 1; min-height: 3em; }
+
+/* Banner, top bar: status chip + refresh */
+.hub-banner { font-size: 1.3em; font-weight: 700; letter-spacing: 0.04em; margin: -0.4em 0 0.7em; }
 .hub-bar { display: flex; justify-content: space-between; align-items: center; gap: 0.6em; flex-wrap: wrap; margin-bottom: 0.8em; }
 .hub-chip { padding: 0.35em 0.8em; border-radius: 999px; background: #262b30; border: 1px solid #4a5258; font-weight: 600; }
 .hub-chip.is-warn { background: #5a4310; border-color: #c9962b; }
@@ -40,16 +62,27 @@
 .hub-tabs { display: flex; flex-wrap: wrap; gap: 0.4em; margin: 0 0 1em; }
 .hub-tab.is-active { background: #fff !important; color: #1b1f22 !important; border-color: #fff !important; }
 
+/* Unlock score entry (until this phone has the event code) */
+.hub-unlock { border: 1px dashed #6b757c; border-radius: 8px; padding: 0.7em 0.9em; margin-bottom: 1em; background: #20262a; }
+.hub-unlock-text { margin-bottom: 0.5em; }
+.hub-unlock-form { display: flex; gap: 0.5em; }
+.hub-unlock-form input[type="text"] { flex: 1; min-width: 0; height: 2.6em; background: #14181b; text-transform: uppercase; letter-spacing: 0.1em; }
+.hub-unlock .hub-entry-msg { margin: 0.5em 0 0; }
+
 /* Panels */
 .hub-panel { background: #242a2f; border: 1px solid #3d454b; border-radius: 8px; padding: 0.9em 1em; margin-bottom: 1em; }
 .hub-panel h3 { margin-bottom: 0.4em; }
-.hub-banner { font-size: 1.15em; font-weight: 700; }
 
 .hub-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1em; }
 @media (max-width: 736px) { .hub-grid { grid-template-columns: 1fr; } }
 
 .hub-select { width: 100%; height: 3em; }
 .hub-pick { margin-bottom: 1em; }
+
+/* Your next game */
+.hub-next { border-color: var(--hub-mine); box-shadow: inset 4px 0 0 var(--hub-mine); }
+.hub-next-row { display: flex; align-items: center; justify-content: space-between; gap: 0.8em; flex-wrap: wrap; }
+.hub-next-opp { font-size: 1.15em; font-weight: 800; }
 
 /* Standings */
 .hub-table { width: 100%; margin: 0 0 0.6em; border-collapse: collapse; }
@@ -58,17 +91,41 @@
 .hub-table tbody tr { border: 0; border-bottom: 1px solid #353c42; background: none !important; }
 .hub-table td.num, .hub-table th.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .hub-table .hub-team { font-weight: 700; }
-.hub-table tr.is-mine { background: #31404a !important; }
-.hub-adv-w td:first-child { box-shadow: inset 4px 0 0 #6fcf97; }
-.hub-adv-l td:first-child { box-shadow: inset 4px 0 0 #c9962b; }
+.hub-table tr.is-mine { background: rgba(95, 180, 255, 0.16) !important; }
+.hub-table tr.is-mine .hub-team { color: #bfe0ff; }
+.hub-adv-w td:first-child { box-shadow: inset 4px 0 0 var(--hub-w); }
+.hub-adv-l td:first-child { box-shadow: inset 4px 0 0 var(--hub-l); }
 .hub-legend { font-size: 0.85em; color: #c4cacf; }
 .hub-tag { display: inline-block; font-size: 0.75em; font-weight: 600; padding: 0.1em 0.5em; border-radius: 3px; background: #3d454b; margin-left: 0.4em; vertical-align: middle; }
 .hub-tag.is-warn { background: #7a5a10; }
 .hub-tag.is-ok { background: #25573a; }
 
-/* Games */
+/* Games: compact cards in a grid (pool, bracket and team views) */
+.hub-games { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 0.8em 0.6em; margin-bottom: 1em; }
+.hub-games .hub-game {
+  position: relative; display: grid; grid-template-columns: 2.2em minmax(0, 1fr) auto; align-items: center; gap: 0.6em;
+  padding: 0.5em 0.6em; margin: 0; border: 1px solid #3d454b; border-radius: 8px; background: #1f2428;
+}
+.hub-games .hub-game-no { color: #9aa3a9; font-weight: 700; font-size: 0.9em; }
+.hub-games .hub-game-teams div { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5em; }
+.hub-games .hub-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hub-games .hub-game-teams .is-win { font-weight: 800; }
+.hub-games .hub-game.is-final .hub-game-teams div:not(.is-win):not(.hub-game-tags) { color: #aeb6bc; }
+.hub-games .hub-score { font-size: 1.15em; min-width: 1.4em; }
+.hub-games .hub-game-tags { margin-top: 0.15em; }
+.hub-games .hub-game-tags .hub-tag { margin: 0 0.3em 0 0; font-size: 0.7em; }
+.hub-games .hub-why { font-size: 0.75em; max-width: 7em; text-align: right; display: block; line-height: 1.25; }
+
+/* Your games: bright accent bar, tint and a label on the corner */
+.hub-games .hub-game.is-mine {
+  border-color: var(--hub-mine); background: rgba(95, 180, 255, 0.1);
+  box-shadow: inset 4px 0 0 var(--hub-mine);
+}
+.hub-tag.is-mine { background: var(--hub-mine); color: #0d1b28; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; }
+.hub-games .hub-game.is-mine .hub-tag.is-mine { position: absolute; top: -0.75em; right: 0.7em; margin: 0; }
+
+/* Older game rows (host page) */
 .hub-game { border: 1px solid #3d454b; border-radius: 8px; margin-bottom: 0.6em; background: #1f2428; }
-.hub-game.is-mine { border-color: #7fb3d5; }
 .hub-game-row { display: flex; align-items: center; gap: 0.8em; padding: 0.7em 0.9em; }
 .hub-game-no { min-width: 2.2em; color: #c4cacf; font-weight: 600; }
 .hub-game-teams { flex: 1; min-width: 0; }
@@ -76,13 +133,13 @@
 .hub-game-teams .is-win { font-weight: 800; }
 .hub-score { font-size: 1.3em; font-weight: 800; min-width: 1.6em; text-align: right; font-variant-numeric: tabular-nums; }
 .hub-game-act { white-space: nowrap; text-align: right; }
-.hub-why { font-size: 0.85em; color: #c4cacf; max-width: 11em; }
+.hub-why { font-size: 0.85em; color: #c4cacf; max-width: 11em; white-space: normal; }
 .hub-slot { color: #c4cacf; font-style: italic; }
 
-/* Score entry panel (inline under the game) */
+/* Score entry panel (host page, inline under the game) */
 .hub-entry { border-top: 1px solid #3d454b; padding: 0.9em; background: #2a3036; border-radius: 0 0 8px 8px; }
 .hub-entry-scores { display: flex; gap: 0.8em; margin-bottom: 0.7em; }
-.hub-entry-scores label { flex: 1; font-weight: 700; display: block; }
+.hub-entry-scores label { flex: 1; min-width: 0; font-weight: 700; display: block; }
 .hub-entry input[type="text"] { width: 100%; height: 3.2em; font-size: 1.4em; font-weight: 800; text-align: center; background: #14181b; }
 .hub-entry .hub-code, .hub-entry .hub-name { width: 100%; height: 2.8em; margin-bottom: 0.6em; background: #14181b; }
 .hub-entry-msg { min-height: 1.4em; margin-bottom: 0.5em; font-weight: 600; }
@@ -90,13 +147,61 @@
 .hub-entry-msg.is-good { color: #8be0ae; }
 .hub-entry-actions { display: flex; gap: 0.6em; flex-wrap: wrap; align-items: center; }
 
-/* Brackets */
-.hub-round h3 { margin-top: 1.2em; }
+/* Score pop-up: same dark card as the site's articles */
+html.hub-modal-open, html.hub-modal-open body { overflow: hidden; }
+.hub-modal {
+  position: fixed; inset: 0; z-index: 10000; display: flex; align-items: center; justify-content: center;
+  padding: 1rem; background: rgba(19, 21, 25, 0.72); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
+  font-size: 0.9rem; animation: hub-fade 0.2s ease-out;
+}
+.hub-modal[hidden] { display: none; }
+.hub-modal-card {
+  position: relative; width: 26rem; max-width: 100%; max-height: 100%; overflow-y: auto;
+  padding: 2.4rem 1.8rem 1.6rem; background: rgba(27, 31, 34, 0.97); border-radius: 4px;
+  box-shadow: 0 1rem 3rem rgba(0, 0, 0, 0.5); animation: hub-rise 0.25s ease-out;
+}
+.hub-modal-card h3 { font-size: 1.2em; text-transform: uppercase; letter-spacing: 0.2em; padding-bottom: 0.5em; border-bottom: 1px solid #fff; display: inline-block; margin-bottom: 0.6em; }
+.hub-modal-sub { margin-bottom: 1.2em; }
+.hub-modal .hub button.hub-modal-close, .hub-modal button.hub-modal-close {
+  position: absolute; top: 0.6rem; right: 0.6rem; width: 2.5rem; height: 2.5rem; min-height: 0; padding: 0;
+  border: 0; border-radius: 50%; background: transparent; font-size: 1.1em;
+}
+.hub-modal button.hub-modal-close:hover { background: rgba(255, 255, 255, 0.08); }
+.hub-modal .hub-entry-scores label .hub-name { display: block; margin-bottom: 0.3em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hub-modal input[type="text"] { width: 100%; background: #14181b; }
+.hub-modal .hub-entry-scores input { height: 2.6em; font-size: 1.6em; font-weight: 800; text-align: center; }
+.hub-modal .hub-code { height: 2.8em; margin-bottom: 0.6em; text-transform: uppercase; letter-spacing: 0.1em; }
+.hub-modal .hub-entry-actions { flex-wrap: nowrap; }
+@keyframes hub-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes hub-rise { from { transform: translateY(0.5rem); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* Brackets: each bracket is a coloured section so it is clear which one you are in */
+.hub-bracket { border: 1px solid #3d454b; border-radius: 8px; padding: 0 1em 0.2em; margin: 0 0 1.4em; background: #1c2125; }
+.hub-bracket h3.hub-bracket-title {
+  margin: 0 -1em 0.9em; padding: 0.65em 1em; border-radius: 7px 7px 0 0;
+  font-size: 1.15em; text-transform: uppercase; letter-spacing: 0.18em; color: #10161a;
+}
+.hub-bracket.is-w { border-color: var(--hub-w); }
+.hub-bracket.is-w .hub-bracket-title { background: var(--hub-w); }
+.hub-bracket.is-l { border-color: var(--hub-l); }
+.hub-bracket.is-l .hub-bracket-title { background: var(--hub-l); }
+.hub-round h4 { margin-top: 0.4em; }
 .hub-status { font-size: 0.8em; font-weight: 700; padding: 0.1em 0.6em; border-radius: 3px; background: #3d454b; }
-.hub-champ { font-size: 1.1em; font-weight: 700; padding: 0.7em 1em; border: 1px solid #6fcf97; border-radius: 8px; margin-bottom: 0.8em; background: #1d3327; }
+.hub-champ { font-size: 1.1em; font-weight: 700; padding: 0.7em 1em; border: 1px solid var(--hub-w); border-radius: 8px; margin-bottom: 0.8em; background: #1d3327; }
+.hub-champ .fa { margin-right: 0.3em; color: var(--hub-w); }
+.hub-champ.is-l { border-color: var(--hub-l); background: #3a3220; }
+.hub-champ.is-l .fa { color: var(--hub-l); }
 
 @media (max-width: 480px) {
   #main article#hub { padding-left: 1rem; padding-right: 1rem; }
   .hub-game-row { flex-wrap: wrap; }
   .hub-game-act { width: 100%; text-align: left; }
+  .hub-games { grid-template-columns: 1fr; gap: 0.7em; }
+  .hub-games .hub-game { padding: 0.4em 0.55em; gap: 0.5em; grid-template-columns: 1.9em minmax(0, 1fr) auto; }
+  .hub-games .hub-game-teams { line-height: 1.3; }
+  .hub-modal-card { padding: 2.2rem 1.2rem 1.2rem; }
 }
+
+/* Player QR code (host page). White background so phones can scan it. */
+.hub-qr { width: 14rem; max-width: 100%; margin: 0.8em 0; padding: 0.6em; background: #fff; border-radius: 6px; }
+.hub-qr svg { display: block; width: 100%; height: auto; }

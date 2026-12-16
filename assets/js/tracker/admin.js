@@ -30,6 +30,7 @@
     flash: null,
     confirm: null,
     editId: null,
+    qrCode: '',
     updatedAt: null
   };
   var root = null;
@@ -273,6 +274,8 @@
         'Setting a new code replaces the old one. Players cannot enter scores until a code is set.</p>' +
         '<input id="set-code" type="text" autocomplete="off" placeholder="New event code" style="margin-bottom:0.6em">' +
         '<button type="button" data-act="set-code">Set event code</button></div>';
+
+      html += qrPanel();
     } else {
       html += '<div class="hub-panel"><p>There is no tournament yet. Create one below.</p></div>';
     }
@@ -280,6 +283,53 @@
       '<input id="new-name" type="text" placeholder="Name, e.g. Len\'s Bday Tournament" style="margin-bottom:0.6em">' +
       '<button type="button" data-act="new-tournament">Create tournament</button></div>';
     return html;
+  }
+
+  // ---- Player QR code
+
+  // The page players open: the site's home page with the code in it. The hub
+  // stores the code on the phone and removes it from the address bar.
+  function playerLink(code) {
+    var base = window.location.origin + window.location.pathname.replace(/admin\.html$/, '');
+    return base + '?code=' + encodeURIComponent(code.trim()) + '#hub';
+  }
+
+  function qrSvg(text) {
+    if (typeof window.qrcode !== 'function') return '';
+    var qr = window.qrcode(0, 'M');
+    qr.addData(text);
+    qr.make();
+    return qr.createSvgTag({ cellSize: 6, margin: 4, scalable: true });
+  }
+
+  function qrPanel() {
+    var html = '<div class="hub-panel"><h3>Player QR code</h3>' +
+      '<p class="hub-muted">Post this at the courts. Scanning it opens the Tournament Hub with score entry already unlocked, ' +
+      'so players never type the code. Type the current event code to make it (the code is not saved here). ' +
+      'If you change the event code, make a new QR code.</p>' +
+      '<input id="qr-code" type="text" autocomplete="off" placeholder="Current event code" value="' + esc(S.qrCode) + '" style="margin-bottom:0.6em">' +
+      '<button type="button" data-act="qr-make">Make QR code</button>';
+    if (S.qrCode) {
+      var link = playerLink(S.qrCode);
+      html += '<div class="hub-qr">' + qrSvg(link) + '</div>' +
+        '<p class="hub-muted" style="word-break:break-all">' + esc(link) + '</p>' +
+        '<button type="button" data-act="qr-print">Print</button> ' +
+        '<button type="button" data-act="qr-copy">Copy link</button>';
+    }
+    return html + '</div>';
+  }
+
+  function printQr() {
+    var w = window.open('', '_blank');
+    if (!w) { flash('Allow pop-ups to print the QR code.', true); render(); return; }
+    var name = S.tournament ? S.tournament.name : 'Tournament';
+    w.document.write('<!DOCTYPE html><html><head><title>' + esc(name) + ' QR code</title>' +
+      '<style>body{font-family:sans-serif;text-align:center;padding:2rem}svg{width:70vmin;height:70vmin}h1{margin:0 0 .3em}p{font-size:1.4em}</style>' +
+      '</head><body><h1>' + esc(name) + '</h1><p>Scan to see live scores and report your games</p>' +
+      qrSvg(playerLink(S.qrCode)) + '</body></html>');
+    w.document.close();
+    w.focus();
+    w.print();
   }
 
   // ---- Teams and schedule
@@ -394,9 +444,7 @@
           '<input id="gm-note" class="hub-name" type="text" placeholder="Reason (optional, saved in the log)">' +
           '<div class="hub-entry-actions"><button type="button" class="hub-primary" data-act="game-save" data-id="' + esc(m.id) + '">Save</button>' +
           '<button type="button" data-act="game-clear" data-id="' + esc(m.id) + '">Clear score</button>' +
-          '<button type="button" data-act="game-cancel">Cancel</button>' +
-          '<button type="button" class="hub-link" data-act="game-forfeit" data-side="a">' + esc(gi.a) + ' forfeits</button>' +
-          '<button type="button" class="hub-link" data-act="game-forfeit" data-side="b">' + esc(gi.b) + ' forfeits</button></div>' +
+          '<button type="button" data-act="game-cancel">Cancel</button></div>' +
           '<div class="hub-entry-msg" id="gm-msg"></div></div>';
       }
       html += '</div>';
@@ -587,10 +635,9 @@
       var v = a === null || b === null ? { valid: false, reason: 'Enter both scores.' } : L.validateScore(a, b);
       if (!v.valid) { var msg = $('gm-msg'); if (msg) { msg.textContent = v.reason; msg.className = 'hub-entry-msg is-bad'; } return; }
     }
-    var forfeit = !clear && S.forfeitFlag === true && ((a === 21 && b === 0) || (a === 0 && b === 21));
     act(function () {
-      return rpc('admin_set_score', { p_match_id: id, p_score_a: a, p_score_b: b, p_forfeit: forfeit, p_note: val('gm-note').trim() || null });
-    }, clear ? 'Score cleared.' : 'Score saved.').then(function () { S.editId = null; S.forfeitFlag = false; render(); });
+      return rpc('admin_set_score', { p_match_id: id, p_score_a: a, p_score_b: b, p_forfeit: false, p_note: val('gm-note').trim() || null });
+    }, clear ? 'Score cleared.' : 'Score saved.').then(function () { S.editId = null; render(); });
     void m;
   }
 
@@ -648,7 +695,9 @@
       case 'set-code': {
         var code = val('set-code');
         if (code.trim().length < 6) { flash('The event code must be at least 6 characters.', true); render(); break; }
-        act(function () { return rpc('set_event_code', { p_tournament_id: tid, p_code: code }); }, 'Event code updated.');
+        act(function () {
+          return rpc('set_event_code', { p_tournament_id: tid, p_code: code }).then(function (r) { S.qrCode = code.trim(); return r; });
+        }, 'Event code updated. A new player QR code is below.');
         break;
       }
       case 'new-tournament': {
@@ -672,14 +721,22 @@
         act(function () { return request('/rest/v1/matches?tournament_id=eq.' + tid + '&stage=eq.pool', 'DELETE'); }, 'Schedule deleted.');
         break;
 
-      case 'game-edit': S.editId = id; S.forfeitFlag = false; render(); break;
+      case 'game-edit': S.editId = id; render(); break;
       case 'game-cancel': S.editId = null; render(); break;
       case 'game-save': saveGame(id, false); break;
       case 'game-clear': saveGame(id, true); break;
-      case 'game-forfeit':
-        $('gm-a').value = btn.getAttribute('data-side') === 'a' ? '0' : '21';
-        $('gm-b').value = btn.getAttribute('data-side') === 'a' ? '21' : '0';
-        S.forfeitFlag = true;
+      case 'qr-make': {
+        var qc = val('qr-code').trim();
+        if (!qc) { flash('Type the current event code first.', true); render(); break; }
+        S.qrCode = qc;
+        render();
+        break;
+      }
+      case 'qr-print': printQr(); break;
+      case 'qr-copy':
+        if (navigator.clipboard) {
+          navigator.clipboard.writeText(playerLink(S.qrCode)).then(function () { flash('Link copied.', false); render(); });
+        }
         break;
 
       case 'tie-save': saveTie(btn.closest('[data-scope]')); break;

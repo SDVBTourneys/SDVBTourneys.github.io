@@ -17,7 +17,7 @@
   var POLL_MS = 8000;
   var RETRY_MS = 10000;
   var POOLS = ['A', 'B', 'C', 'D'];
-  var KEYS = { team: 'sdvb_team', code: 'sdvb_code', name: 'sdvb_name', queue: 'sdvb_queue' };
+  var KEYS = { team: 'sdvb_team', code: 'sdvb_code', queue: 'sdvb_queue' };
 
   var state = {
     open: false,
@@ -29,6 +29,7 @@
     manual: { pool: {}, cross: {} },
     view: 'home',
     entry: null,
+    unlock: { code: '', busy: false, message: '', bad: false },
     notices: [],
     queue: [],
     updatedAt: null,
@@ -80,6 +81,12 @@
     if (p[1] === 'QF') return 'Quarterfinal ' + p[2];
     if (p[1] === 'R1') return 'Round 1, Game ' + p[2];
     return id;
+  }
+
+  // "W-QF-2" -> "Quarter-finals". Used where only the round matters.
+  function roundName(id) {
+    var r = id.split('-')[1];
+    return { R1: 'Round 1', QF: 'Quarter-finals', SF: 'Semi-finals', F: 'Finals' }[r] || id;
   }
 
   function slotLabel(side) {
@@ -161,8 +168,9 @@
   }
 
   function afterData(changed) {
-    if (state.entry) {
-      // Don't rebuild the page under someone who is typing a score.
+    var typing = document.activeElement && document.activeElement.id === 'hub-unlock-code';
+    if (state.entry || typing) {
+      // Don't rebuild the page under someone who is typing a score or code.
       state.deferred = true;
       updateChip();
       return;
@@ -208,8 +216,8 @@
         p_score_a: item.a,
         p_score_b: item.b,
         p_event_code: item.code,
-        p_forfeit: !!item.forfeit,
-        p_entered_by: item.by || null
+        p_forfeit: false,
+        p_entered_by: null
       }
     }).then(function (r) {
       if (r && r.ok) {
@@ -219,7 +227,7 @@
         return { status: 'ok' };
       }
       var msg = (r && r.message) || 'The score was not accepted.';
-      if (r && r.error === 'bad_code') lsDel(KEYS.code);
+      if (r && r.error === 'bad_code') { lsDel(KEYS.code); state.unlock.message = ''; }
       return { status: 'rejected', message: msg, code: r && r.error };
     }, function (err) {
       return { status: err.network ? 'network' : 'server', message: 'Server error. Please try again.' };
@@ -260,7 +268,7 @@
     var matches = state.matches.map(function (m) {
       var c = Object.assign({}, m);
       var it = pending[m.id];
-      if (it) { c.score_a = it.a; c.score_b = it.b; c.is_forfeit = !!it.forfeit; c.pending = true; }
+      if (it) { c.score_a = it.a; c.score_b = it.b; c.is_forfeit = false; c.pending = true; }
       return c;
     });
     return L.deriveTournament({
@@ -300,7 +308,7 @@
 
   function tiebreakTag(row, complete) {
     if (!row.tiebreak) return '';
-    if (row.tiebreak === 'unresolved') return '<span class="hub-tag is-warn">Tie: host to decide</span>';
+    if (row.tiebreak === 'unresolved') return complete ? '<span class="hub-tag is-warn">Tie: host to decide</span>' : '';
     if (row.tiebreak === 'manual') return '<span class="hub-tag">Host decision</span>';
     if (row.tiebreak === 'head-to-head') return '<span class="hub-tag">Head-to-head</span>';
     return '<span class="hub-tag">Tied-team point diff</span>';
@@ -332,10 +340,11 @@
 
   function champions() {
     var out = '';
-    [['winners', 'Winners bracket champion'], ['losers', 'Losers bracket champion']].forEach(function (k) {
+    [['winners', 'Winners bracket champion', 'is-w'], ['losers', 'Losers bracket champion', 'is-l']].forEach(function (k) {
       (D.bracketGames[k[0]] || []).forEach(function (g) {
         if (g.id === (k[0] === 'winners' ? 'W-F' : 'L-F') && g.winner) {
-          out += '<div class="hub-champ">' + k[1] + ': ' + esc(teamName(g.winner)) + '</div>';
+          out += '<div class="hub-champ ' + k[2] + '"><span class="fa fa-trophy" aria-hidden="true"></span> ' +
+            k[1] + ': ' + esc(teamName(g.winner)) + '</div>';
         }
       });
     });
@@ -362,18 +371,42 @@
     return found;
   }
 
+  // Pool games: "Game 1 · Pool A · Court 3". Playoffs: just the round.
+  function nextGameLabel(gv) {
+    if (gv.row.stage !== 'pool') return roundName(gv.bracketId);
+    return 'Game ' + gv.row.game_number + ' · Pool ' + gv.row.pool + (gv.row.court ? ' · Court ' + gv.row.court : '');
+  }
+
   function nextGameCard() {
     if (!state.myTeam) return '';
     var gv = nextGameFor(state.myTeam);
-    var html = '<div class="hub-panel"><h3>Your next game</h3>';
+    var html = '<div class="hub-panel hub-next"><h3>Your next game</h3>';
     if (!gv) {
       html += '<p>No upcoming games right now. Check the brackets for what is next.</p></div>';
       return html;
     }
     var opp = gv.teamA === state.myTeam ? gv.teamB : gv.teamA;
-    var court = gv.row.court ? ' · Court ' + gv.row.court : '';
-    html += '<p><strong>vs ' + esc(teamName(opp)) + '</strong><br><span class="hub-muted">' + esc(gv.title) + court + '</span></p></div>';
+    var why = gv.teamA && gv.teamB ? entryBlock(gv) : 'Waiting on earlier games.';
+    html += '<div class="hub-next-row"><div><div class="hub-next-opp">vs ' + esc(teamName(opp)) + '</div>' +
+      '<div class="hub-muted">' + esc(nextGameLabel(gv)) + '</div></div>' +
+      (why ? '' : '<button type="button" class="hub-btn hub-btn-score" data-act="open" data-id="' + esc(gv.id) + '">Enter score</button>') +
+      '</div></div>';
     return html;
+  }
+
+  // Shown until this phone has a working event code.
+  function unlockPanel() {
+    var t = state.tournament;
+    if (lsGet(KEYS.code) || t.locked || !t.entry_open) return '';
+    var u = state.unlock;
+    return '<div class="hub-unlock"><div class="hub-unlock-text"><span class="fa fa-lock" aria-hidden="true"></span> ' +
+      '<strong>Playing today?</strong> Enter the event code once to report scores from this phone.</div>' +
+      '<div class="hub-unlock-form"><input id="hub-unlock-code" type="text" autocomplete="off" autocapitalize="characters" ' +
+      'placeholder="Event code" aria-label="Event code" value="' + esc(u.code) + '">' +
+      '<button type="button" class="hub-btn hub-btn-score" data-act="unlock"' + (u.busy ? ' disabled' : '') + '>' +
+      (u.busy ? 'Checking…' : 'Unlock') + '</button></div>' +
+      (u.message ? '<div class="hub-entry-msg ' + (u.bad ? 'is-bad' : 'is-good') + '">' + esc(u.message) + '</div>' : '') +
+      '</div>';
   }
 
   function teamPicker() {
@@ -385,18 +418,19 @@
   }
 
   function renderHome() {
-    var html = banner() + champions() + teamPicker() + nextGameCard() + '<div class="hub-grid">';
+    var html = champions() + teamPicker() + nextGameCard() + '<div class="hub-grid">';
     POOLS.forEach(function (p) {
       var court = (D.poolMatches[p][0] && D.poolMatches[p][0].court) || POOLS.indexOf(p) + 1;
       html += '<div class="hub-panel"><h3>Pool ' + p + ' · Court ' + court + '</h3>' + standingsTable(p) +
-        '<button type="button" data-act="tab" data-view="' + p + '">Games &amp; scores</button></div>';
+        '<button type="button" class="hub-btn" data-act="tab" data-view="' + p + '">Games &amp; scores</button></div>';
     });
     html += '</div><p class="hub-legend">Green marks teams moving to the winners bracket (top 3, pool winners get a bye). ' +
       'Gold marks teams moving to the losers bracket (4th and 5th).</p>';
     return html;
   }
 
-  function gameRow(m) {
+  // One game as a compact card: number, both teams with scores, one action.
+  function gameRow(m, label) {
     var gv = gameView(m);
     if (!gv) return '';
     var winA = gv.scoreA !== null && gv.scoreA > gv.scoreB;
@@ -406,26 +440,27 @@
     var nameB = gv.teamB ? esc(teamName(gv.teamB)) : '<span class="hub-slot">' + esc(gv.labelB) + '</span>';
     var scored = gv.scoreA !== null;
     var tags = '';
+    if (mine) tags += '<span class="hub-tag is-mine">Your game</span>';
     if (m.pending) tags += '<span class="hub-tag is-warn">Waiting to send</span>';
-    if (m.is_forfeit) tags += '<span class="hub-tag">Forfeit</span>';
     if (m.edit_count > 0) tags += '<span class="hub-tag">Edited</span>';
     var act = '';
     var why = gv.teamA && gv.teamB ? entryBlock(gv) : 'Waiting on earlier games.';
     if (!why) {
-      act = '<button type="button" data-act="open" data-id="' + esc(m.id) + '"' + (scored ? '' : ' class="hub-primary"') + '>' +
-        (scored ? 'Edit' : 'Enter score') + '</button>';
-    } else {
+      act = scored
+        ? '<button type="button" class="hub-btn hub-btn-edit" data-act="open" data-id="' + esc(m.id) + '" aria-label="Edit score" title="Edit score">' +
+            '<span class="fa fa-pen" aria-hidden="true"></span></button>'
+        : '<button type="button" class="hub-btn hub-btn-score" data-act="open" data-id="' + esc(m.id) + '">Score</button>';
+    } else if (!scored) {
       act = '<span class="hub-why">' + esc(why) + '</span>';
     }
-    var html = '<div class="hub-game' + (mine ? ' is-mine' : '') + '"><div class="hub-game-row">' +
-      '<div class="hub-game-no">' + (m.stage === 'pool' ? '#' + m.game_number : '') + '</div>' +
+    var no = label !== undefined ? label : (m.stage === 'pool' ? '#' + m.game_number : '');
+    return '<div class="hub-game' + (mine ? ' is-mine' : '') + (scored ? ' is-final' : '') + '">' +
+      '<div class="hub-game-no">' + esc(no) + '</div>' +
       '<div class="hub-game-teams">' +
-        '<div class="' + (winA ? 'is-win' : '') + '"><span>' + nameA + '</span><span class="hub-score">' + (scored ? gv.scoreA : '') + '</span></div>' +
-        '<div class="' + (winB ? 'is-win' : '') + '"><span>' + nameB + '</span><span class="hub-score">' + (scored ? gv.scoreB : '') + '</span></div>' +
-        (tags ? '<div>' + tags + '</div>' : '') +
+        '<div class="' + (winA ? 'is-win' : '') + '"><span class="hub-name">' + nameA + '</span><span class="hub-score">' + (scored ? gv.scoreA : '') + '</span></div>' +
+        '<div class="' + (winB ? 'is-win' : '') + '"><span class="hub-name">' + nameB + '</span><span class="hub-score">' + (scored ? gv.scoreB : '') + '</span></div>' +
+        (tags ? '<div class="hub-game-tags">' + tags + '</div>' : '') +
       '</div><div class="hub-game-act">' + act + '</div></div>';
-    if (state.entry && state.entry.matchId === m.id) html += entryPanel(gv);
-    return html + '</div>';
   }
 
   function renderPool(p) {
@@ -438,8 +473,9 @@
     }
     html += '<h3>Games</h3>';
     if (!ms.length) html += '<p class="hub-muted">The schedule has not been set up yet.</p>';
+    html += '<div class="hub-games">';
     ms.forEach(function (m) { html += gameRow(m); });
-    return html;
+    return html + '</div>';
   }
 
   function renderBrackets() {
@@ -456,26 +492,29 @@
     }
     html += champions();
     ['winners', 'losers'].forEach(function (kind) {
-      html += '<h3>' + (kind === 'winners' ? 'Winners bracket' : 'Losers bracket') + '</h3>';
+      var w = kind === 'winners';
+      html += '<section class="hub-bracket ' + (w ? 'is-w' : 'is-l') + '"><h3 class="hub-bracket-title">' +
+        (w ? 'Winners bracket' : 'Losers bracket') + '</h3>';
       var games = D.bracketGames[kind];
-      var titles = ROUND_TITLES[kind];
-      titles.forEach(function (title, i) {
+      ROUND_TITLES[kind].forEach(function (title, i) {
         var round = games.filter(function (g) { return g.round === i + 1; });
         if (!round.length) return;
-        html += '<div class="hub-round"><h3>' + title + '</h3>';
+        html += '<div class="hub-round"><h4>' + title + '</h4><div class="hub-games">';
         round.forEach(function (g) {
           var row = D.bracketRow[g.id];
-          if (row) html += gameRow(row).replace('<div class="hub-game-no"></div>', '<div class="hub-game-no">' + esc(gameShort(g.id)) + '</div>');
+          if (row) html += gameRow(row, gameShort(g.id));
         });
-        html += '</div>';
+        html += '</div></div>';
       });
+      html += '</section>';
     });
     return html;
   }
 
   function gameShort(id) {
     var p = id.split('-');
-    return p[1] === 'F' ? 'F' : p[1] + p[p.length - 1];
+    if (p[1] === 'F') return 'F';
+    return (p[1] === 'R1' ? 'G' : p[1]) + p[p.length - 1];
   }
 
   function renderTeam() {
@@ -488,42 +527,88 @@
     html += '<div class="hub-panel"><h3>' + esc(team.name) + '</h3>' +
       '<p>Pool ' + esc(team.pool) + (row ? ' · currently #' + row.rank + ' (' + row.w + '-' + row.l + ', ' + (row.diff > 0 ? '+' : '') + row.diff + ')' : '') + '</p></div>';
     html += nextGameCard();
-    html += '<h3>Pool games</h3>';
+    html += '<h3>Pool games</h3><div class="hub-games">';
     (D.poolMatches[team.pool] || []).forEach(function (m) {
       if (m.team_a === team.id || m.team_b === team.id) html += gameRow(m);
     });
+    html += '</div>';
     var any = false;
     ['winners', 'losers'].forEach(function (kind) {
       (D.bracketGames[kind] || []).forEach(function (g) {
         if ((g.teamA === team.id || g.teamB === team.id) && D.bracketRow[g.id]) {
-          if (!any) { html += '<h3>Playoffs</h3>'; any = true; }
-          html += gameRow(D.bracketRow[g.id]);
+          if (!any) { html += '<h3>Playoffs</h3><div class="hub-games">'; any = true; }
+          html += gameRow(D.bracketRow[g.id], gameShort(g.id));
         }
       });
     });
-    return html;
+    return html + (any ? '</div>' : '');
   }
 
-  // ------------------------------------------------------------ entry panel
+  // ------------------------------------------------------- score pop-up
+  //
+  // The pop-up lives on <body>, not inside the hub card: the card is
+  // transformed (so position:fixed would be relative to it), and the template
+  // closes the card on any click that reaches <body> or on Escape.
 
-  function entryPanel(gv) {
+  var modal = null;
+
+  function ensureModal() {
+    if (modal) return modal;
+    modal = document.createElement('div');
+    modal.className = 'hub hub-modal';
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.setAttribute('aria-labelledby', 'hub-modal-title');
+    modal.hidden = true;
+    document.body.appendChild(modal);
+    modal.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      if (ev.target === modal) { closeEntry(); return; }
+      onClick(ev);
+    });
+    modal.addEventListener('input', onInput);
+    modal.addEventListener('keydown', onKeydown);
+    // Escape closes the pop-up only, not the hub card behind it.
+    window.addEventListener('keyup', function (ev) {
+      if (state.entry && (ev.key === 'Escape' || ev.keyCode === 27)) {
+        ev.stopImmediatePropagation();
+        ev.stopPropagation();
+        closeEntry();
+      }
+    }, true);
+    return modal;
+  }
+
+  function renderModal() {
     var e = state.entry;
-    var a = esc(teamName(gv.teamA));
-    var b = esc(teamName(gv.teamB));
-    return '<div class="hub-entry" id="hub-entry">' +
+    if (!e) {
+      if (modal) { modal.hidden = true; modal.innerHTML = ''; }
+      document.documentElement.classList.remove('hub-modal-open');
+      return;
+    }
+    var m = D.matchById[e.matchId];
+    var gv = m && gameView(m);
+    if (!gv) { state.entry = null; renderModal(); return; }
+    var a = esc(e.nameA);
+    var b = esc(e.nameB);
+    var label = gv.row.stage === 'pool' ? nextGameLabel(gv) : gameTitle(gv.bracketId);
+    ensureModal().innerHTML = '<div class="hub-modal-card" id="hub-entry">' +
+      '<button type="button" class="hub-modal-close" data-act="cancel" aria-label="Close"><span class="fa fa-times" aria-hidden="true"></span></button>' +
+      '<h3 id="hub-modal-title">' + (gv.scoreA !== null ? 'Edit score' : 'Enter score') + '</h3>' +
+      '<p class="hub-muted hub-modal-sub">' + esc(label) + '</p>' +
       '<div class="hub-entry-scores">' +
-        '<label>' + a + '<input id="hub-sa" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" value="' + esc(e.a) + '"></label>' +
-        '<label>' + b + '<input id="hub-sb" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" value="' + esc(e.b) + '"></label>' +
+        '<label><span class="hub-name">' + a + '</span><input id="hub-sa" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" value="' + esc(e.a) + '"></label>' +
+        '<label><span class="hub-name">' + b + '</span><input id="hub-sb" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" value="' + esc(e.b) + '"></label>' +
       '</div>' +
+      (e.needCode ? '<input id="hub-code" class="hub-code" type="text" autocomplete="off" autocapitalize="characters" placeholder="Event code" aria-label="Event code" value="' + esc(e.code) + '">' : '') +
       '<div class="hub-entry-msg" id="hub-entry-msg" aria-live="polite"></div>' +
-      (e.needCode ? '<input id="hub-code" class="hub-code" type="text" autocomplete="off" autocapitalize="characters" placeholder="Event code" value="' + esc(e.code) + '">' : '') +
-      '<input id="hub-name" class="hub-name" type="text" autocomplete="off" placeholder="Your name (optional)" value="' + esc(e.name) + '">' +
       '<div class="hub-entry-actions">' +
-        '<button type="button" class="hub-primary" id="hub-save" data-act="save">Save score</button>' +
-        '<button type="button" data-act="cancel">Cancel</button>' +
-        '<button type="button" class="hub-link" data-act="forfeit" data-side="a">' + a + ' forfeits</button>' +
-        '<button type="button" class="hub-link" data-act="forfeit" data-side="b">' + b + ' forfeits</button>' +
+        '<button type="button" class="hub-btn hub-btn-score hub-btn-wide" id="hub-save" data-act="save">Save score</button>' +
+        '<button type="button" class="hub-btn hub-btn-wide" data-act="cancel">Cancel</button>' +
       '</div></div>';
+    modal.hidden = false;
+    document.documentElement.classList.add('hub-modal-open');
+    updateEntryUI();
   }
 
   function entryValues() {
@@ -555,6 +640,7 @@
     msg.className = 'hub-entry-msg ' + cls;
     var codeOk = !e.needCode || e.code.trim().length > 0;
     save.disabled = !(valid && codeOk) || e.busy;
+    save.textContent = e.busy ? 'Saving…' : 'Save score';
   }
 
   function openEntry(matchId) {
@@ -566,26 +652,24 @@
       matchId: matchId,
       a: gv.scoreA !== null ? String(gv.scoreA) : '',
       b: gv.scoreB !== null ? String(gv.scoreB) : '',
-      forfeit: false,
       code: stored || '',
       needCode: !stored,
-      name: lsGet(KEYS.name) || (state.myTeam ? teamName(state.myTeam) : ''),
       nameA: teamName(gv.teamA),
       nameB: teamName(gv.teamB),
       message: '',
       busy: false
     };
-    render();
+    renderModal();
     var el = document.getElementById('hub-sa');
     if (el) { el.focus(); el.select(); }
-    var panel = document.getElementById('hub-entry');
-    if (panel && panel.scrollIntoView) panel.scrollIntoView({ block: 'nearest' });
   }
 
   function closeEntry() {
+    var wasDeferred = state.deferred;
     state.entry = null;
     state.deferred = false;
-    render();
+    renderModal();
+    if (wasDeferred) render();
   }
 
   function saveEntry() {
@@ -593,30 +677,95 @@
     var v = entryValues();
     if (!e || e.busy || !v.ready || !L.validateScore(v.a, v.b).valid) return;
     var code = e.code.trim();
-    if (!code) { e.message = 'Enter the event code.'; e.needCode = true; updateEntryUI(); return; }
-    var item = { matchId: e.matchId, a: v.a, b: v.b, forfeit: e.forfeit, code: code, by: e.name.trim(), ts: Date.now() };
-    if (e.name.trim()) lsSet(KEYS.name, e.name.trim());
+    if (!code) { e.message = 'Enter the event code.'; e.needCode = true; renderModal(); return; }
+    var item = { matchId: e.matchId, a: v.a, b: v.b, code: code, ts: Date.now() };
     e.busy = true;
-    e.message = 'Saving…';
+    e.message = '';
     updateEntryUI();
     sendScore(item, true).then(function (res) {
       if (res.status === 'ok') {
-        closeEntry();
+        state.entry = null;
+        state.deferred = false;
+        renderModal();
+        render();
       } else if (res.status === 'network') {
         // No signal: keep the score on this phone and keep trying.
         removeFromQueue(item.matchId);
         state.queue.push(item);
         saveQueue();
         notice('No signal. Your score is saved on this phone and will send automatically when you are back online.', false);
-        closeEntry();
+        state.entry = null;
+        renderModal();
+        render();
       } else {
         e.busy = false;
         e.message = res.message;
         if (res.code === 'bad_code') { e.needCode = true; e.code = ''; }
         // Re-render so the event code box appears after a wrong code.
-        render();
+        renderModal();
       }
     });
+  }
+
+  // ----------------------------------------------------------- event code
+
+  /**
+   * Check a code without saving anything: send an impossible score (-1 to -1)
+   * for a real game. The server checks the code before the score, so a wrong
+   * code comes back as 'bad_code' and a right one fails later, on the score.
+   * Nothing is ever written. Wrong codes count toward the same throttle.
+   */
+  function checkCode(code) {
+    var m = state.matches[0];
+    if (!m) return Promise.resolve({ ok: true });
+    return api('/rest/v1/rpc/submit_score', {
+      method: 'POST',
+      body: { p_match_id: m.id, p_score_a: -1, p_score_b: -1, p_event_code: code, p_forfeit: false, p_entered_by: null }
+    }).then(function (r) {
+      var err = r && r.error;
+      if (err === 'bad_code' || err === 'too_many_attempts' || err === 'no_event_code') return { ok: false, message: r.message };
+      return { ok: true };
+    }, function () {
+      return { ok: false, message: 'Cannot reach the server. Try again in a moment.' };
+    });
+  }
+
+  function unlock() {
+    var u = state.unlock;
+    var code = u.code.trim();
+    if (!code || u.busy) return;
+    u.busy = true;
+    u.message = '';
+    render();
+    checkCode(code).then(function (res) {
+      u.busy = false;
+      if (res.ok) {
+        lsSet(KEYS.code, code);
+        u.code = '';
+        notice('Score entry is unlocked on this phone.', false);
+      } else {
+        u.message = res.message;
+        u.bad = true;
+      }
+      render();
+    });
+  }
+
+  // A link like https://site/?code=ABC123#hub (from the host's QR code)
+  // stores the code on this phone, then removes it from the address bar.
+  function takeCodeFromUrl() {
+    var m = /[?&]code=([^&#]*)/.exec(window.location.search);
+    if (!m) return;
+    var code = '';
+    try { code = decodeURIComponent(m[1].replace(/\+/g, ' ')).trim(); } catch (e) { code = ''; }
+    if (code) {
+      lsSet(KEYS.code, code);
+      notice('Score entry is unlocked on this phone.', false);
+    }
+    if (window.history && window.history.replaceState) {
+      var rest = window.location.search.replace(/([?&])code=[^&#]*&?/, '$1').replace(/[?&]$/, '');
+      window.history.replaceState(null, '', window.location.pathname + rest + window.location.hash);
+    }
   }
 
   // ----------------------------------------------------------------- render
@@ -643,7 +792,8 @@
     if (!root) return;
     if (state.loading) { root.innerHTML = '<p>Loading the tournament…</p>'; return; }
     D = derive();
-    var html = '<div class="hub-bar"><div id="hub-chip">' + chipHtml() + '</div></div>';
+    var html = state.tournament ? banner() : '';
+    html += '<div class="hub-bar"><div id="hub-chip">' + chipHtml() + '</div></div>';
     state.notices.forEach(function (n) {
       html += '<div class="hub-notice' + (n.error ? ' is-error' : '') + '"><span>' + esc(n.text) +
         '</span><button type="button" data-act="dismiss" data-id="' + n.id + '">OK</button></div>';
@@ -660,24 +810,23 @@
     tabs.forEach(function (tb) {
       html += '<button type="button" class="hub-tab' + (state.view === tb[0] ? ' is-active' : '') + '" data-act="tab" data-view="' + tb[0] + '">' + tb[1] + '</button>';
     });
-    html += '</div>';
+    html += '</div>' + unlockPanel();
     if (state.view === 'home') html += renderHome();
     else if (POOLS.indexOf(state.view) >= 0) html += renderPool(state.view);
     else if (state.view === 'brackets') html += renderBrackets();
     else html += renderTeam();
     root.innerHTML = html;
-    if (state.entry) updateEntryUI();
+    if (state.entry) renderModal();
   }
 
   // ----------------------------------------------------------------- events
 
   function onClick(ev) {
     var btn = ev.target.closest ? ev.target.closest('[data-act]') : null;
-    if (!btn || !root.contains(btn)) return;
+    if (!btn || !(root.contains(btn) || (modal && modal.contains(btn)))) return;
     var act = btn.getAttribute('data-act');
     if (act === 'tab') {
       state.view = btn.getAttribute('data-view');
-      state.entry = null;
       render();
     } else if (act === 'open') {
       openEntry(btn.getAttribute('data-id'));
@@ -685,16 +834,8 @@
       closeEntry();
     } else if (act === 'save') {
       saveEntry();
-    } else if (act === 'forfeit') {
-      var e = state.entry;
-      if (!e) return;
-      e.forfeit = true;
-      e.a = btn.getAttribute('data-side') === 'a' ? '0' : '21';
-      e.b = btn.getAttribute('data-side') === 'a' ? '21' : '0';
-      e.message = '';
-      document.getElementById('hub-sa').value = e.a;
-      document.getElementById('hub-sb').value = e.b;
-      updateEntryUI();
+    } else if (act === 'unlock') {
+      unlock();
     } else if (act === 'retry') {
       flushQueue();
     } else if (act === 'refresh') {
@@ -707,13 +848,13 @@
   }
 
   function onInput(ev) {
+    var id = ev.target.id;
+    if (id === 'hub-unlock-code') { state.unlock.code = ev.target.value; state.unlock.message = ''; return; }
     var e = state.entry;
     if (!e) return;
-    var id = ev.target.id;
-    if (id === 'hub-sa') { e.a = ev.target.value; e.forfeit = false; }
-    else if (id === 'hub-sb') { e.b = ev.target.value; e.forfeit = false; }
+    if (id === 'hub-sa') e.a = ev.target.value;
+    else if (id === 'hub-sb') e.b = ev.target.value;
     else if (id === 'hub-code') e.code = ev.target.value;
-    else if (id === 'hub-name') e.name = ev.target.value;
     else return;
     e.message = '';
     updateEntryUI();
@@ -728,7 +869,9 @@
   }
 
   function onKeydown(ev) {
-    if (ev.key === 'Enter' && state.entry && /^hub-(sa|sb|code|name)$/.test(ev.target.id)) {
+    if (ev.key !== 'Enter') return;
+    if (ev.target.id === 'hub-unlock-code') { ev.preventDefault(); unlock(); return; }
+    if (state.entry && /^hub-(sa|sb|code)$/.test(ev.target.id)) {
       ev.preventDefault();
       saveEntry();
     }
@@ -751,6 +894,7 @@
       });
     }
     loadQueue();
+    takeCodeFromUrl();
     state.myTeam = lsGet(KEYS.team);
     state.loading = !state.tournament;
     render();
@@ -768,6 +912,8 @@
     clearInterval(pollTimer);
     clearInterval(retryTimer);
     state.entry = null;
+    state.deferred = false;
+    renderModal();
   }
 
   function onHash() {
