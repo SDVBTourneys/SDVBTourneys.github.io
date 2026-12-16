@@ -31,6 +31,7 @@
     entry: null,
     picker: null,
     lastPool: null,
+    dataVersion: null,
     anim: { view: 0, step: null, seg: null, chip: null },
     scoreSeen: null,
     bracketStart: {},
@@ -127,15 +128,25 @@
 
   var MATCH_COLS = 'id,stage,pool,game_number,court,bracket_game,feeds_into,team_a,team_b,score_a,score_b,is_forfeit,edit_count';
 
+  // Each check reads only the current tournament row. Its data_version goes up
+  // whenever a team, match or tie decision changes, so the full data is
+  // downloaded only when something actually changed. (If the database does
+  // not have data_version yet, every check downloads everything, as before.)
   function loadAll() {
-    return api('/rest/v1/tournaments?is_current=eq.true&select=id,name,event_date,status,pools_finalized,entry_open,locked&limit=1')
+    return api('/rest/v1/tournaments?is_current=eq.true&select=*&limit=1')
       .then(function (rows) {
         var t = rows[0] || null;
         if (!t) {
           return { tournament: null, teams: [], matches: [], manual: { pool: {}, cross: {} } };
         }
+        var versioned = t.data_version !== undefined && t.data_version !== null;
+        var same = versioned && state.tournament && state.tournament.id === t.id &&
+          state.dataVersion === t.data_version && !state.error;
+        if (same) {
+          return { tournament: t, matches: state.matches, manual: state.manual, teams: state.teams };
+        }
         var q = 'tournament_id=eq.' + t.id;
-        var needTeams = !state.teams.length || state.polls % 12 === 0;
+        var needTeams = versioned || !state.teams.length || state.polls % 12 === 0;
         var jobs = [
           api('/rest/v1/matches?' + q + '&select=' + MATCH_COLS),
           api('/rest/v1/manual_order?' + q + '&select=scope,team_id,order_no')
@@ -144,6 +155,7 @@
         return Promise.all(jobs).then(function (r) {
           var manual = { pool: {}, cross: {} };
           r[1].forEach(function (x) { manual[x.scope][x.team_id] = x.order_no; });
+          state.dataVersion = versioned ? t.data_version : null;
           return { tournament: t, matches: r[0], manual: manual, teams: needTeams ? r[2] : state.teams };
         });
       });
