@@ -320,23 +320,119 @@ html.hub-modal-open, html.hub-modal-open body { overflow: hidden; }
 }
 
 /* Navigation: Home · Pools · Brackets · My team, with pool chips under Pools.
-   Sticks to the top of the screen while scrolling. */
+   Computers: one bar that sticks to the top. Phones: the sections float at the
+   bottom of the screen (.hub-tabbar) and only the pool chips stick to the top. */
 .hub-nav {
   position: -webkit-sticky; position: sticky; top: 0; z-index: 20;
   margin: 0 -0.6em 1em; padding: 0.5em 0.6em; background: #1b1f22;
   border-radius: 0 0 8px 8px; box-shadow: 0 8px 12px -10px rgba(0, 0, 0, 0.9);
 }
-.hub-seg { display: grid; grid-template-columns: repeat(4, 1fr); padding: 3px; border: 1px solid #5b646b; border-radius: 999px; background: #14181b; }
+.hub-nav.is-chips-only .hub-chips { margin-top: 0; }
+
+/* Segmented control. The white thumb slides under the selected section. */
+.hub-seg {
+  position: relative; display: grid; grid-template-columns: repeat(4, 1fr);
+  padding: 3px; border: 1px solid #5b646b; border-radius: 999px; background: #14181b;
+}
+.hub-seg-thumb {
+  --i: 0;
+  position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc((100% - 6px) / 4);
+  border-radius: 999px; background: #fff; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  transform: translateX(calc(var(--i) * 100%));
+  transition: transform 0.38s cubic-bezier(0.3, 1.25, 0.5, 1);
+}
 .hub button.hub-seg-item {
+  position: relative; z-index: 1;
   min-height: 2.5em; padding: 0.4em 0.2em; border: 0; border-radius: 999px; background: transparent;
   font-weight: 700; letter-spacing: 0.02em; white-space: nowrap; color: #dfe5ea;
+  transition: color 0.25s, transform 0.12s;
 }
-.hub button.hub-seg-item:hover { background: rgba(255, 255, 255, 0.07); }
-.hub button.hub-seg-item.is-active { background: #fff; color: #1b1f22 !important; }
-.hub-chips { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.4em; margin-top: 0.5em; }
+.hub button.hub-seg-item:hover:not(.is-active) { background: rgba(255, 255, 255, 0.07); }
+.hub button.hub-seg-item.is-active { background: transparent; color: #1b1f22 !important; }
+.hub button.hub-seg-item:active { transform: scale(0.94); }
+
+/* Pool chips. The green underline slides between pools. */
+.hub-chips { position: relative; display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.4em; margin-top: 0.5em; }
+.hub-chip-thumb {
+  --i: 0;
+  position: absolute; left: 0; bottom: 0; z-index: 2; height: 3px; width: calc((100% - 1.2em) / 4);
+  border-radius: 0 0 6px 6px; background: #6fcf97; pointer-events: none;
+  transform: translateX(calc(var(--i) * (100% + 0.4em)));
+  transition: transform 0.38s cubic-bezier(0.3, 1.25, 0.5, 1);
+}
 .hub button.hub-chip-pool {
   min-height: 2.2em; padding: 0.3em 0.2em; border: 1px solid #4a5258; border-radius: 6px; background: transparent;
   font-weight: 700; color: #c4cacf; white-space: nowrap;
+  transition: border-color 0.25s, background-color 0.25s, color 0.25s, transform 0.12s;
 }
-.hub button.hub-chip-pool.is-active { border-color: #fff; color: #fff; background: #2b3136; box-shadow: inset 0 -3px 0 #6fcf97; }
+.hub button.hub-chip-pool.is-active { border-color: #fff; color: #fff; background: #2b3136; }
+.hub button.hub-chip-pool:active { transform: scale(0.95); }
 @media (max-width: 380px) { .hub button.hub-seg-item { font-size: 0.92em; letter-spacing: 0; } }
+
+/* Phone tab bar, floating above the bottom of the screen */
+.hub-tabbar {
+  position: fixed; z-index: 9000; left: 0.75rem; right: 0.75rem;
+  bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
+  max-width: 26rem; margin: 0 auto; font-size: 0.8rem;
+  animation: hub-bar-in 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.1);
+}
+.hub-tabbar[hidden] { display: none; }
+.hub-tabbar .hub-seg {
+  padding: 4px; border-color: rgba(255, 255, 255, 0.14); background: rgba(27, 31, 34, 0.82);
+  -webkit-backdrop-filter: blur(14px) saturate(1.4); backdrop-filter: blur(14px) saturate(1.4);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+}
+.hub-tabbar .hub-seg-thumb { top: 4px; bottom: 4px; left: 4px; width: calc((100% - 8px) / 4); background: rgba(255, 255, 255, 0.16); box-shadow: none; }
+.hub-tabbar button.hub-seg-item {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.25em;
+  min-height: 3.6em; height: auto; padding: 0.35em 0.1em; line-height: 1;
+  font-size: 1em; text-transform: none; letter-spacing: 0.01em; box-shadow: none; color: #aab3b9 !important;
+}
+.hub-tabbar button.hub-seg-item .fa { font-size: 1.45em; font-weight: 900; transition: transform 0.3s cubic-bezier(0.3, 1.5, 0.5, 1); }
+.hub-tabbar button.hub-seg-item .fa-sitemap { transform: rotate(-90deg); }
+.hub-tabbar button.hub-seg-item.is-active { color: #fff !important; }
+.hub-tabbar button.hub-seg-item.is-active .fa { color: #8cc8ff; transform: scale(1.12); }
+.hub-tabbar button.hub-seg-item.is-active .fa-sitemap { transform: rotate(-90deg) scale(1.12); }
+html.hub-tabbar-on #hub { margin-bottom: 6rem; }
+html.hub-modal-open .hub-tabbar { visibility: hidden; }
+@keyframes hub-bar-in { from { transform: translateY(150%); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* Switching sections: the new one slides in from the side you're heading to */
+.hub-view.is-enter-next { animation: hub-enter-next 0.32s cubic-bezier(0.2, 0.8, 0.3, 1); }
+.hub-view.is-enter-prev { animation: hub-enter-prev 0.32s cubic-bezier(0.2, 0.8, 0.3, 1); }
+@keyframes hub-enter-next { from { opacity: 0; transform: translateX(1.5rem); } to { opacity: 1; transform: none; } }
+@keyframes hub-enter-prev { from { opacity: 0; transform: translateX(-1.5rem); } to { opacity: 1; transform: none; } }
+
+/* Bracket stepper on phones: rounds slide in the direction you step */
+.hub-bracket.is-step-next .hub-tree-col.is-shown { animation: hub-enter-next 0.3s cubic-bezier(0.2, 0.8, 0.3, 1); }
+.hub-bracket.is-step-prev .hub-tree-col.is-shown { animation: hub-enter-prev 0.3s cubic-bezier(0.2, 0.8, 0.3, 1); }
+
+/* A score that just came in glows once */
+.hub-game.is-fresh, .hub-tree-card.is-fresh { animation: hub-fresh 1.6s ease-out; }
+@keyframes hub-fresh {
+  0%, 25% { box-shadow: 0 0 0 2px #6fcf97, 0 0 18px rgba(111, 207, 151, 0.55); background-color: #24352b; }
+  100% { box-shadow: 0 0 0 0 rgba(111, 207, 151, 0); }
+}
+
+/* Live dot */
+.hub-live-dot {
+  display: inline-block; width: 0.55em; height: 0.55em; margin-right: 0.45em; border-radius: 50%;
+  background: #6fcf97; vertical-align: 0.08em; animation: hub-pulse 2s ease-out infinite;
+}
+@keyframes hub-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(111, 207, 151, 0.7); }
+  70%, 100% { box-shadow: 0 0 0 0.5em rgba(111, 207, 151, 0); }
+}
+
+/* New notices drop in */
+.hub-notice.is-new { animation: hub-rise 0.3s ease-out; }
+
+/* Buttons press in */
+.hub button.hub-btn { transition: background-color 0.15s, border-color 0.15s, transform 0.12s; }
+.hub button.hub-btn:active:not(:disabled), .hub button.hub-tree-step:active:not(:disabled) { transform: scale(0.95); }
+.hub .hub-tree-card.is-open { transition: transform 0.12s; }
+.hub .hub-tree-card.is-open:active { transform: scale(0.97); }
+
+@media (prefers-reduced-motion: reduce) {
+  .hub *, .hub-tabbar, .hub-tabbar * { animation: none !important; transition: none !important; }
+}

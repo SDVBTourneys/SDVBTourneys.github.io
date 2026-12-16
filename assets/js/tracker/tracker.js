@@ -31,6 +31,8 @@
     entry: null,
     picker: null,
     lastPool: null,
+    anim: { view: 0, step: null, seg: null, chip: null },
+    scoreSeen: null,
     bracketStart: {},
     askTeam: false,
     unlock: { code: '', busy: false, message: '', bad: false },
@@ -533,7 +535,7 @@
       act = '<span class="hub-why">' + esc(why) + '</span>';
     }
     var no = label !== undefined ? label : (m.stage === 'pool' ? '#' + m.game_number : '');
-    return '<div class="hub-game' + (mine ? ' is-mine' : '') + (scored ? ' is-final' : '') + '">' +
+    return '<div class="hub-game' + (mine ? ' is-mine' : '') + (scored ? ' is-final' : '') + '" data-mid="' + esc(m.id) + '">' +
       '<div class="hub-game-no">' + esc(no) + '</div>' +
       '<div class="hub-game-teams">' +
         '<div class="' + (winA ? 'is-win' : '') + '"><span class="hub-name">' + nameA + '</span><span class="hub-score">' + (scored ? gv.scoreA : '') + '</span></div>' +
@@ -645,7 +647,7 @@
     var attrs = can
       ? ' data-act="open" data-id="' + esc(row.id) + '" role="button" tabindex="0" aria-label="' + (scored ? 'Edit score: ' : 'Enter score: ') + esc(gameTitle(g.id)) + '"'
       : '';
-    return '<div class="hub-tree-card' + (mine ? ' is-mine' : '') + (can ? ' is-open' : '') + (row && row.pending ? ' is-pending' : '') + '"' + attrs + '>' +
+    return '<div class="hub-tree-card' + (mine ? ' is-mine' : '') + (can ? ' is-open' : '') + (row && row.pending ? ' is-pending' : '') + '"' + (row ? ' data-mid="' + esc(row.id) + '"' : '') + attrs + '>' +
       '<div class="hub-tree-head"><span>' + esc(gameShort(g.id)) + '</span>' + mark + '</div>' +
       treeSide(g.teamA, tplGame.a, g.scoreA, scored && g.scoreA > g.scoreB) +
       treeSide(g.teamB, tplGame.b, g.scoreB, scored && g.scoreB > g.scoreA) +
@@ -658,7 +660,8 @@
     var titles = ROUND_TITLES[kind];
     var start = bracketStart(kind, cols);
     var last = Math.max(0, cols.length - 2);
-    var html = '<section class="hub-bracket ' + (w ? 'is-w' : 'is-l') + '"><h3 class="hub-bracket-title">' +
+    var step = state.anim.step && state.anim.step.kind === kind ? (state.anim.step.dir > 0 ? ' is-step-next' : ' is-step-prev') : '';
+    var html = '<section class="hub-bracket ' + (w ? 'is-w' : 'is-l') + step + '"><h3 class="hub-bracket-title">' +
       (w ? 'Winners bracket' : 'Losers bracket') + '</h3>';
     // Phone-only stepper
     html += '<div class="hub-tree-nav">' +
@@ -966,7 +969,7 @@
     if (state.error) {
       return '<span class="hub-chip is-bad">' + esc(state.error) + ' <button type="button" data-act="refresh">Try again</button></span>';
     }
-    return '<span class="hub-chip">Live' + (state.updatedAt ? ' · updated ' + clockTime(state.updatedAt) : '') +
+    return '<span class="hub-chip"><span class="hub-live-dot" aria-hidden="true"></span>Live' + (state.updatedAt ? ' · updated ' + clockTime(state.updatedAt) : '') +
       ' <button type="button" data-act="refresh">Refresh</button></span>';
   }
 
@@ -982,22 +985,66 @@
     var html = state.tournament ? banner() : '';
     html += '<div class="hub-bar"><div id="hub-chip">' + chipHtml() + '</div></div>';
     state.notices.forEach(function (n) {
-      html += '<div class="hub-notice' + (n.error ? ' is-error' : '') + '"><span>' + esc(n.text) +
+      html += '<div class="hub-notice' + (n.error ? ' is-error' : '') + (n.seen ? '' : ' is-new') + '"><span>' + esc(n.text) +
         '</span><button type="button" data-act="dismiss" data-id="' + n.id + '">OK</button></div>';
     });
     if (!state.tournament) {
+      showTabbar(false);
       root.innerHTML = html + (state.error
         ? '<p>Could not load the tournament. Check your connection and try again.</p>'
         : '<p>No tournament is active right now. Check back soon!</p>');
       return;
     }
     html += navHtml() + unlockPanel();
+    var dir = state.anim.view;
+    html += '<div class="hub-view' + (dir ? (dir > 0 ? ' is-enter-next' : ' is-enter-prev') : '') + '">';
     if (state.view === 'home') html += renderHome();
     else if (POOLS.indexOf(state.view) >= 0) html += renderPool(state.view);
     else if (state.view === 'brackets') html += renderBrackets();
     else html += renderTeam();
-    root.innerHTML = html;
+    root.innerHTML = html + '</div>';
+    renderTabbar();
+    slideThumbs();
+    flashScores();
+    state.notices.forEach(function (n) { n.seen = true; });
+    state.anim.view = 0;
+    state.anim.step = null;
     if (state.entry) renderModal();
+  }
+
+  // ---------------------------------------------------------------- motion
+  //
+  // The page is rebuilt on every live update, so each animation is tied to
+  // the change that should trigger it, never to the rebuild itself.
+
+  var reduceMotion = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
+
+  // The highlight starts where it was and slides to the new selection.
+  function slideThumbs() {
+    [['seg', '.hub-seg-thumb'], ['chip', '.hub-chip-thumb']].forEach(function (k) {
+      var els = document.querySelectorAll(k[1]);
+      Array.prototype.forEach.call(els, function (el) {
+        var to = el.getAttribute('data-to');
+        if (to === null) return;
+        void el.offsetWidth;
+        el.style.setProperty('--i', to);
+      });
+    });
+  }
+
+  // A score that changed since the last look (yours or a live update) glows once.
+  function flashScores() {
+    var seen = {};
+    state.matches.forEach(function (m) { if (hasScore(m)) seen[m.id] = m.score_a + '-' + m.score_b; });
+    var before = state.scoreSeen;
+    state.scoreSeen = seen;
+    if (!before || reduceMotion.matches) return;
+    Object.keys(seen).forEach(function (id) {
+      if (before[id] === seen[id]) return;
+      Array.prototype.forEach.call(root.querySelectorAll('[data-mid="' + id + '"]'), function (el) {
+        el.classList.add('is-fresh');
+      });
+    });
   }
 
   // -------------------------------------------------------------- navigation
@@ -1005,18 +1052,45 @@
   // Four sections in one segmented control; Pools adds a row of pool chips.
   // The bar sticks to the top of the screen while scrolling.
 
+  var SECTIONS = [['home', 'Home', 'fa-home'], ['pools', 'Pools', 'fa-list-ol'], ['brackets', 'Brackets', 'fa-sitemap'], ['team', 'My team', 'fa-user']];
+  var phoneMq = window.matchMedia ? window.matchMedia('(max-width: 736px)') : { matches: false };
+  var tabbar = null;
+
+  function sectionIndex(view) {
+    if (POOLS.indexOf(view) >= 0) return 1;
+    for (var i = 0; i < SECTIONS.length; i++) if (SECTIONS[i][0] === view) return i;
+    return 0;
+  }
+
+  // The thumb is drawn at the old position (--i) and moved to data-to after
+  // the page is built, so the browser animates the slide.
+  function segHtml(withIcons) {
+    var cur = sectionIndex(state.view);
+    var from = state.anim.seg === null ? cur : state.anim.seg;
+    var html = '<div class="hub-seg' + (withIcons ? ' has-icons' : '') + '">' +
+      '<span class="hub-seg-thumb" aria-hidden="true" style="--i:' + from + '"' + (from !== cur ? ' data-to="' + cur + '"' : '') + '></span>';
+    SECTIONS.forEach(function (it, i) {
+      var on = i === cur;
+      html += '<button type="button" class="hub-seg-item' + (on ? ' is-active' : '') + '" data-act="tab" data-view="' + it[0] + '"' +
+        (on ? ' aria-current="page"' : '') + '>' +
+        (withIcons ? '<span class="fa ' + it[2] + '" aria-hidden="true"></span>' : '') +
+        '<span class="hub-seg-label">' + it[1] + '</span></button>';
+    });
+    return html + '</div>';
+  }
+
   function navHtml() {
     var inPool = POOLS.indexOf(state.view) >= 0;
-    var items = [['home', 'Home'], ['pools', 'Pools'], ['brackets', 'Brackets'], ['team', 'My team']];
-    var html = '<nav class="hub-nav" id="hub-nav" aria-label="Tournament Hub"><div class="hub-seg">';
-    items.forEach(function (it) {
-      var on = it[0] === 'pools' ? inPool : state.view === it[0];
-      html += '<button type="button" class="hub-seg-item' + (on ? ' is-active' : '') + '" data-act="tab" data-view="' + it[0] + '"' +
-        (on ? ' aria-current="page"' : '') + '>' + it[1] + '</button>';
-    });
-    html += '</div>';
+    var phone = phoneMq.matches;
+    var html = '<div id="hub-navmark"></div>';
+    if (phone && !inPool) return html;
+    html += '<nav class="hub-nav' + (phone ? ' is-chips-only' : '') + '" id="hub-nav" aria-label="' + (phone ? 'Pools' : 'Tournament Hub') + '">';
+    if (!phone) html += segHtml(false);
     if (inPool) {
-      html += '<div class="hub-chips">';
+      var cur = POOLS.indexOf(state.view);
+      var from = state.anim.chip === null ? cur : state.anim.chip;
+      html += '<div class="hub-chips"><span class="hub-chip-thumb" aria-hidden="true" style="--i:' + from + '"' +
+        (from !== cur ? ' data-to="' + cur + '"' : '') + '></span>';
       POOLS.forEach(function (p) {
         var on = state.view === p;
         html += '<button type="button" class="hub-chip-pool' + (on ? ' is-active' : '') + '" data-act="tab" data-view="' + p + '"' +
@@ -1027,6 +1101,39 @@
     return html + '</nav>';
   }
 
+  // Phones: the four sections live in a bar floating at the bottom of the
+  // screen. It sits outside the hub card (which is transformed, so fixed
+  // positioning inside it would not stick to the screen), like the pop-ups.
+  function ensureTabbar() {
+    if (tabbar) return tabbar;
+    tabbar = document.createElement('nav');
+    tabbar.className = 'hub hub-tabbar';
+    tabbar.setAttribute('aria-label', 'Tournament Hub');
+    tabbar.hidden = true;
+    document.body.appendChild(tabbar);
+    tabbar.addEventListener('click', function (ev) {
+      ev.stopPropagation(); // the template closes the hub on outside clicks
+      onClick(ev);
+    });
+    return tabbar;
+  }
+
+  function showTabbar(on) {
+    if (!on && !tabbar) return;
+    ensureTabbar().hidden = !on;
+    document.documentElement.classList.toggle('hub-tabbar-on', on);
+    if (!on) tabbar.innerHTML = '';
+  }
+
+  function renderTabbar() {
+    var on = state.open && phoneMq.matches && !!state.tournament;
+    showTabbar(on);
+    if (on) tabbar.innerHTML = segHtml(true);
+  }
+
+  if (phoneMq.addEventListener) phoneMq.addEventListener('change', function () { if (state.open) render(); });
+  else if (phoneMq.addListener) phoneMq.addListener(function () { if (state.open) render(); });
+
   // Pools opens on your team's pool, else the last pool you looked at, else A.
   function defaultPool() {
     var t = state.myTeam && D && D.teamById[state.myTeam];
@@ -1036,15 +1143,26 @@
 
   function goTo(view) {
     if (view === 'pools') view = POOLS.indexOf(state.view) >= 0 ? state.view : defaultPool();
+    if (view === state.view) return;
     if (POOLS.indexOf(view) >= 0) state.lastPool = view;
-    // If the bar is stuck (you scrolled down), start the new section at the top.
-    var nav = document.getElementById('hub-nav');
-    var anchor = nav && nav.previousElementSibling;
-    var stuck = anchor && anchor.getBoundingClientRect().bottom < 0;
+    var fromSec = sectionIndex(state.view);
+    var toSec = sectionIndex(view);
+    var fromPool = POOLS.indexOf(state.view);
+    var toPool = POOLS.indexOf(view);
+    state.anim.seg = fromSec;
+    state.anim.chip = fromPool >= 0 && toPool >= 0 ? fromPool : null;
+    // Content slides in from the side you're heading towards.
+    var a = fromSec !== toSec ? [fromSec, toSec] : [fromPool, toPool];
+    state.anim.view = reduceMotion.matches ? 0 : (a[1] > a[0] ? 1 : -1);
+    // If you scrolled down, start the new section at the top.
+    var mark = document.getElementById('hub-navmark');
+    var scrolled = mark && mark.getBoundingClientRect().top < 0;
     state.view = view;
     render();
-    if (stuck) {
-      var top = document.getElementById('hub-nav').getBoundingClientRect().top + window.pageYOffset;
+    state.anim.seg = null;
+    state.anim.chip = null;
+    if (scrolled) {
+      var top = document.getElementById('hub-navmark').getBoundingClientRect().top + window.pageYOffset;
       window.scrollTo(0, Math.max(0, top - 1));
     }
   }
@@ -1053,7 +1171,7 @@
 
   function onClick(ev) {
     var btn = ev.target.closest ? ev.target.closest('[data-act]') : null;
-    if (!btn || !(root.contains(btn) || (modal && modal.contains(btn)))) return;
+    if (!btn || !(root.contains(btn) || (modal && modal.contains(btn)) || (tabbar && tabbar.contains(btn)))) return;
     var act = btn.getAttribute('data-act');
     if (act === 'tab') {
       goTo(btn.getAttribute('data-view'));
@@ -1068,7 +1186,9 @@
     } else if (act === 'bracket-step') {
       var kind = btn.getAttribute('data-kind');
       var cols = treeColumns(kind);
-      state.bracketStart[kind] = Math.max(0, Math.min(cols.length - 2, bracketStart(kind, cols) + parseInt(btn.getAttribute('data-dir'), 10)));
+      var dir = parseInt(btn.getAttribute('data-dir'), 10);
+      state.bracketStart[kind] = Math.max(0, Math.min(cols.length - 2, bracketStart(kind, cols) + dir));
+      state.anim.step = { kind: kind, dir: dir };
       render();
     } else if (act === 'picker-open') {
       openPicker(false);
@@ -1151,6 +1271,7 @@
     state.picker = null;
     state.deferred = false;
     renderModal();
+    showTabbar(false);
   }
 
   function onHash() {
