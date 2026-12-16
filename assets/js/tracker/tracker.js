@@ -333,6 +333,10 @@
     return '<span class="hub-tag">Tied-team point diff</span>';
   }
 
+  // Typographic dash and minus sign for records and point differences.
+  function record(r) { return r.w + '\u2013' + r.l; }
+  function signed(n) { return n > 0 ? '+' + n : n < 0 ? '\u2212' + (-n) : '0'; }
+
   function standingsTable(p) {
     var st = D.standings[p];
     if (!st.rows.length) return '<p class="hub-muted">Teams for this pool have not been set up yet.</p>';
@@ -340,8 +344,8 @@
     st.rows.forEach(function (r) {
       var cls = (r.rank <= 3 ? 'hub-adv-w' : 'hub-adv-l') + (r.teamId === state.myTeam ? ' is-mine' : '');
       html += '<tr class="' + cls + '"><td>' + r.rank + '</td><td class="hub-team">' + esc(teamName(r.teamId)) +
-        tiebreakTag(r, st.complete) + '</td><td class="num">' + r.w + '-' + r.l + '</td><td class="num">' +
-        (r.diff > 0 ? '+' : '') + r.diff + '</td></tr>';
+        tiebreakTag(r, st.complete) + '</td><td class="num">' + record(r) + '</td><td class="num">' +
+        signed(r.diff) + '</td></tr>';
     });
     html += '</tbody></table>';
     var played = D.poolMatches[p].filter(hasScore).length;
@@ -362,8 +366,8 @@
     [['winners', 'Winners bracket champion', 'is-w'], ['losers', 'Losers bracket champion', 'is-l']].forEach(function (k) {
       (D.bracketGames[k[0]] || []).forEach(function (g) {
         if (g.id === (k[0] === 'winners' ? 'W-F' : 'L-F') && g.winner) {
-          out += '<div class="hub-champ ' + k[2] + '"><span class="fa fa-trophy" aria-hidden="true"></span> ' +
-            k[1] + ': ' + esc(teamName(g.winner)) + '</div>';
+          out += '<div class="hub-champ ' + k[2] + '"><span class="hub-champ-label"><span class="fa fa-trophy" aria-hidden="true"></span>' +
+            k[1] + '</span><span class="hub-champ-name">' + esc(teamName(g.winner)) + '</span></div>';
         }
       });
     });
@@ -517,8 +521,8 @@
       html += '<div class="hub-panel"><h3>Pool ' + p + ' · Court ' + court + '</h3>' + standingsTable(p) + courtStatus(p) +
         '<button type="button" class="hub-btn" data-act="tab" data-view="' + p + '">Games &amp; scores</button></div>';
     });
-    html += '</div><p class="hub-legend">Green marks teams moving to the winners bracket (top 3, pool winners get a bye). ' +
-      'Gold marks teams moving to the losers bracket (4th and 5th).</p>';
+    html += '</div><p class="hub-legend">Teams above the dashed line move on to the winners bracket (pool winners get a bye). ' +
+      'Teams below it play in the losers bracket.</p>';
     return html;
   }
 
@@ -715,7 +719,7 @@
     (D.standings[team.pool] ? D.standings[team.pool].rows : []).forEach(function (r) { if (r.teamId === team.id) row = r; });
     html += '<div class="hub-panel"><h3>' + esc(team.name) + '</h3>' +
       '<p class="hub-change-team">Not you? <button type="button" class="hub-link" data-act="picker-open">Click here to re-select your team.</button></p>' +
-      '<p>Pool ' + esc(team.pool) + (row ? ' · currently #' + row.rank + ' (' + row.w + '-' + row.l + ', ' + (row.diff > 0 ? '+' : '') + row.diff + ')' : '') + '</p></div>';
+      '<p>Pool ' + esc(team.pool) + (row ? ' · currently #' + row.rank + ' (' + record(row) + ', ' + signed(row.diff) + ')' : '') + '</p></div>';
     html += nextGameCard();
     html += '<h3>Pool games</h3><div class="hub-games">';
     (D.poolMatches[team.pool] || []).forEach(function (m) {
@@ -828,7 +832,7 @@
       var r = L.validateScore(v.a, v.b);
       valid = r.valid;
       if (!e.message) {
-        if (r.valid) { text = (r.winner === 'a' ? e.nameA : e.nameB) + ' wins ' + Math.max(v.a, v.b) + '-' + Math.min(v.a, v.b); cls = 'is-good'; }
+        if (r.valid) { text = (r.winner === 'a' ? e.nameA : e.nameB) + ' win ' + Math.max(v.a, v.b) + '–' + Math.min(v.a, v.b); cls = 'is-good'; }
         else { text = r.reason; cls = 'is-bad'; }
       }
     }
@@ -981,8 +985,15 @@
     if (state.error) {
       return '<span class="hub-chip is-bad">' + esc(state.error) + ' <button type="button" data-act="refresh">Try again</button></span>';
     }
-    return '<span class="hub-chip"><span class="hub-live-dot" aria-hidden="true"></span>Live' + (state.updatedAt ? ' · updated ' + clockTime(state.updatedAt) : '') +
-      ' <button type="button" data-act="refresh">Refresh</button></span>';
+    return '<span class="hub-chip"><span class="hub-live-dot" aria-hidden="true"></span>' + esc(updatedText()) + '</span>';
+  }
+
+  function updatedText() {
+    if (!state.updatedAt) return 'Live';
+    var mins = Math.floor((Date.now() - state.updatedAt.getTime()) / 60000);
+    if (mins < 1) return 'Updated just now';
+    if (mins < 60) return 'Updated ' + mins + ' min ago';
+    return 'Updated at ' + clockTime(state.updatedAt);
   }
 
   function updateChip() {
@@ -1147,7 +1158,7 @@
     var inPool = on && POOLS.indexOf(state.view) >= 0;
     showTabbar(on);
     document.documentElement.classList.toggle('hub-tabbar-chips', inPool);
-    if (on) tabbar.innerHTML = (inPool ? chipsHtml(true) : '') + segHtml(true);
+    if (on) tabbar.innerHTML = (inPool ? chipsHtml(true) : '') + segHtml(false);
   }
 
   if (phoneMq.addEventListener) phoneMq.addEventListener('change', function () { if (state.open) render(); });
