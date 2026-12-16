@@ -414,3 +414,13 @@
 /* Stepping rounds on a phone: the lines slide in with the columns. */
 .hub-sw.is-step-next .hub-sw-lines { animation: hub-enter-next 0.3s cubic-bezier(0.2, 0.8, 0.3, 1); }
 .hub-sw.is-step-prev .hub-sw-lines { animation: hub-enter-prev 0.3s cubic-bezier(0.2, 0.8, 0.3, 1); }
+
+/* Swiss "On court now": every court line is a game in progress, so each
+   gets the blue "now" label and full-strength names (the pool style greys
+   out every line after the first, which is the "next" game there). */
+.hub-court.is-all-now .hub-court-row { color: inherit; }
+.hub-court.is-all-now .hub-court-label { color: var(--sys); }
+/* Up next: a compact list under it, muted, no courts. */
+.hub-up-next { margin-top: -0.4em; padding-top: 0.6em; border-top: 1px solid var(--line); }
+.hub-up-next-title { font-size: 0.75em; font-weight: 600; letter-spacing: 0.2em; text-transform: uppercase; color: var(--mute); margin-bottom: 0.15em; }
+.hub-up-next .hub-court-row { color: var(--mute); line-height: 1.6; font-size: 0.95em; }
