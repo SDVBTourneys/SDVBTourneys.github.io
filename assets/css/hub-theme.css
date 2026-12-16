@@ -367,3 +367,46 @@
 .hub-me-stats dd { margin: 0.1em 0 0; font-size: 1.45em; font-weight: 400; font-variant-numeric: tabular-nums; }
 .hub-me .hub-change-team { margin: 0; }
 @media (max-width: 736px) { .hub h2.hub-me-name { font-size: 2em; } }
+
+/* ---------------------------------------------------------------------
+   Swiss bracket: a column per round, a box per record. Lines (an SVG
+   drawn after layout) lead from each record to the record a win or a loss
+   takes you to. Qualified boxes are solid, Eliminated dashed, the same
+   solid/dashed split as the winners and losers brackets.
+   --------------------------------------------------------------------- */
+.hub-sw-tree { position: relative; overflow-x: auto; --gap: 2.2em; --line: rgba(255, 255, 255, 0.14); }
+.hub-sw .hub-tree-col { min-width: 9.5em; }
+.hub-sw-lines { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; z-index: 0; }
+.hub-sw-lines path { fill: none; stroke: rgba(255, 255, 255, 0.4); stroke-width: 1; }
+.hub-sw-lines path.is-x { stroke-dasharray: 4 3; }
+.hub-sw-groups { flex: 1; display: flex; flex-direction: column; justify-content: space-around; gap: 1.4em; }
+.hub-sw-group { position: relative; z-index: 1; }
+.hub-sw-title {
+  display: flex; justify-content: space-between; align-items: baseline; gap: 0.6em;
+  font-size: 0.75em; font-weight: 600; letter-spacing: 0.2em; text-transform: uppercase; color: var(--mute);
+  padding-bottom: 0.35em; margin-bottom: 0.45em; border-bottom: 1px solid rgba(255, 255, 255, 0.4);
+}
+.hub-sw-title span { color: #fff; letter-spacing: 0.08em; font-variant-numeric: tabular-nums; }
+.hub-sw-games { display: flex; flex-direction: column; gap: 0.45em; }
+.hub-sw .hub-tree-card.is-empty { opacity: 0.4; }
+.hub-sw .hub-tree-team.is-me .hub-name { color: var(--acc); }
+.hub-sw-group.is-result { padding: 0.45em 0.65em 0.35em; border: 1px solid rgba(255, 255, 255, 0.7); border-radius: 4px; background: rgba(27, 31, 34, 0.92); }
+.hub-sw-group.is-result.is-x { border-style: dashed; border-color: rgba(255, 255, 255, 0.4); }
+.hub-sw-group.is-result .hub-sw-title { border: 0; margin-bottom: 0.15em; padding-bottom: 0; }
+.hub-sw-group.is-q .hub-sw-title { color: #fff; }
+.hub-sw-team { min-height: 1.6em; padding: 0.15em 0; border-top: 1px solid var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hub-sw-team.is-me { color: var(--acc); font-weight: 600; }
+.hub-sw-group.is-x .hub-sw-team:not(.is-me) { color: var(--mute); }
+@media (max-width: 736px) {
+  .hub-sw-tree { overflow: visible; --gap: 1.4em; }
+  .hub-sw .hub-tree-col { min-width: 0; }
+}
+/* Computers: all six columns fit the card. */
+@media (min-width: 737px) {
+  .hub-sw-tree { --gap: 1.5em; }
+  .hub-sw .hub-tree-col { min-width: 8em; }
+  .hub-sw .hub-tree-card { font-size: 0.86em; padding: 0.3em 0.5em 0.35em; }
+  .hub-sw-team { font-size: 0.86em; }
+}
+.hub-sw-group.is-result .hub-sw-title { white-space: nowrap; }
+@media (min-width: 737px) { .hub-sw-group.is-result .hub-sw-title { letter-spacing: 0.12em; } }
