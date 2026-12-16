@@ -351,3 +351,19 @@
 .hub-games .hub-game.is-open { cursor: pointer; }
 .hub-games .hub-game.is-open:hover { background: rgba(255, 255, 255, 0.03); }
 .hub-modal .hub button.hub-modal-close, .hub-modal button.hub-modal-close { width: 44px; height: 44px; }
+
+/* My team: the team's name is the headline of the tab, with its numbers
+   underneath as a row of small stats. The next-game card sits below it. */
+.hub .hub-panel.hub-me { margin-bottom: 2.2em; }
+.hub-me-label { font-size: 0.75em; font-weight: 600; letter-spacing: 0.25em; text-transform: uppercase; color: var(--mute); }
+.hub h2.hub-me-name {
+  margin: 0.15em 0 0.55em; padding: 0; border: 0; color: var(--acc);
+  font-size: 2.3em; font-weight: 600; line-height: 1.1; letter-spacing: 0; text-transform: none;
+}
+.hub-me-stats { display: flex; gap: 0; margin: 0 0 0.6em; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.hub-me-stats > div { flex: 1; padding: 0.55em 0 0.5em; }
+.hub-me-stats > div + div { border-left: 1px solid var(--line); padding-left: 0.9em; }
+.hub-me-stats dt { font-size: 0.75em; font-weight: 600; letter-spacing: 0.2em; text-transform: uppercase; color: var(--mute); margin: 0; }
+.hub-me-stats dd { margin: 0.1em 0 0; font-size: 1.45em; font-weight: 400; font-variant-numeric: tabular-nums; }
+.hub-me .hub-change-team { margin: 0; }
+@media (max-width: 736px) { .hub h2.hub-me-name { font-size: 2em; } }
