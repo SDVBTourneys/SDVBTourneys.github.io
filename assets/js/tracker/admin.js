@@ -60,6 +60,7 @@
     msg = String(msg || '');
     if (/teams_pool_slot/.test(msg)) return 'Another team already has that pool and slot.';
     if (/duplicate key/.test(msg) && /teams/.test(msg)) return 'A team with that name already exists in this tournament.';
+    if (/matches_swiss_game/.test(msg)) return 'That round was already drawn (maybe from another device). Refresh to see it.';
     if (/duplicate key/.test(msg)) return 'That already exists.';
     if (/foreign key/.test(msg) && /matches/.test(msg)) return 'This team has games scheduled. Delete the pool schedule first.';
     if (/permission denied|row-level security|not authorized/i.test(msg)) return 'Not allowed. Sign in again as the host.';
@@ -186,9 +187,12 @@
   function derive() {
     D = L.deriveTournament({
       teams: S.teams, matches: S.matches, manual: S.manual,
-      poolsFinalized: !!(S.tournament && S.tournament.pools_finalized)
+      poolsFinalized: !!(S.tournament && S.tournament.pools_finalized),
+      format: S.tournament && S.tournament.format
     });
   }
+
+  function isSwiss() { return !!S.tournament && S.tournament.format === 'swiss'; }
 
   /** Run an action, report the outcome, reload, redraw. */
   function act(fn, okMessage) {
@@ -236,7 +240,7 @@
   }
 
   function tabs() {
-    var items = [['overview', 'Overview'], ['teams', 'Teams & schedule'], ['games', 'Games'], ['finalize', 'Ties & finalize'], ['activity', 'Activity']];
+    var items = [['overview', 'Overview'], ['teams', isSwiss() ? 'Teams & rounds' : 'Teams & schedule'], ['games', 'Games'], ['finalize', 'Ties & finalize'], ['activity', 'Activity']];
     var html = '<div class="hub-tabs">';
     items.forEach(function (i) {
       html += '<button type="button" class="hub-tab' + (S.view === i[0] ? ' is-active' : '') + '" data-act="view" data-view="' + i[0] + '">' + i[1] + '</button>';
@@ -270,8 +274,15 @@
     D: ['Danny & Sandy', 'Bonnie & Clyde', 'Beyoncé & Jay-Z', 'Johnny & June', 'Sonny & Cher']
   };
 
-  function testTeamRows(tournamentId) {
+  function testTeamRows(tournamentId, format) {
     var rows = [];
+    if (format === 'swiss') {
+      // 16 teams: the first four of each pool list, with no pools.
+      POOLS.forEach(function (p) {
+        TEST_TEAMS[p].slice(0, 4).forEach(function (name) { rows.push({ tournament_id: tournamentId, name: name }); });
+      });
+      return rows;
+    }
     POOLS.forEach(function (p) {
       TEST_TEAMS[p].forEach(function (name, i) {
         rows.push({ tournament_id: tournamentId, name: name, pool: p, slot: i + 1 });
@@ -286,11 +297,16 @@
     var t = S.tournament;
     var html = '';
     if (t) {
-      var poolGames = S.matches.filter(function (m) { return m.stage === 'pool'; });
+      var stage = isSwiss() ? 'swiss' : 'pool';
+      var poolGames = S.matches.filter(function (m) { return m.stage === stage; });
       var scored = poolGames.filter(hasScore).length;
+      var sw = isSwiss() ? D.swiss : null;
       html += '<div class="hub-panel"><h3>' + esc(t.name) + '</h3>' +
-        '<p>' + S.teams.length + ' teams · ' + scored + ' of ' + poolGames.length + ' pool games scored · ' +
-        (t.pools_finalized ? 'pools finalized' : 'pools open') + (t.is_current ? ' · shown on the site' : ' · not shown on the site') + '</p>';
+        '<p>' + (isSwiss() ? 'Swiss (16 teams) · ' : 'Pools (20 teams) · ') + S.teams.length + ' teams · ' +
+        (sw ? (sw.currentRound ? 'round ' + sw.currentRound + ' · ' : '') + scored + ' of ' + poolGames.length + ' Swiss games scored · ' +
+          (t.pools_finalized ? 'Swiss finalized' : 'Swiss open')
+        : scored + ' of ' + poolGames.length + ' pool games scored · ' + (t.pools_finalized ? 'pools finalized' : 'pools open')) +
+        (t.is_current ? ' · shown on the site' : ' · not shown on the site') + '</p>';
       if (S.hasCode === false) html += noCodeWarning();
       if (!t.is_current) html += '<button type="button" data-act="make-current">Show this tournament on the site</button>';
       html += '</div>';
@@ -299,7 +315,7 @@
         '<label>Name<input id="set-name" type="text" value="' + esc(t.name) + '"></label>' +
         '<label>Date<input id="set-date" type="text" placeholder="YYYY-MM-DD (leave blank if TBD)" value="' + esc(t.event_date || '') + '"></label>' +
         '<label>Status<select id="set-status" class="hub-select">' +
-          opt('setup', 'Setting up', t.status === 'setup') + opt('pool_play', 'Pool play', t.status === 'pool_play') +
+          opt('setup', 'Setting up', t.status === 'setup') + opt('pool_play', isSwiss() ? 'Swiss rounds' : 'Pool play', t.status === 'pool_play') +
           opt('playoffs', 'Playoffs', t.status === 'playoffs') + opt('complete', 'Complete', t.status === 'complete') +
         '</select></label>' +
         '<div class="hub-toggles">' + toggle('set-entry', t.entry_open, 'Players can enter scores') +
@@ -326,8 +342,12 @@
     }
     html += '<div class="hub-panel"><h3>New tournament</h3>' +
       '<input id="new-name" type="text" placeholder="Name, e.g. Len\'s Bday Tournament" style="margin-bottom:0.6em">' +
+      '<label>Format<select id="new-format" class="hub-select">' +
+        opt('pools', 'Pools: 20 teams, 4 pools of 5, then brackets', true) +
+        opt('swiss', 'Swiss: 16 teams, 3 wins or 3 losses, then brackets') +
+      '</select></label>' +
       '<input id="new-code" type="text" autocomplete="off" placeholder="Event code (at least 6 characters; you can set it later)" style="margin-bottom:0.6em">' +
-      '<div class="hub-toggles">' + toggle('new-test-teams', false, 'Fill it with the 20 test teams (5 per pool), for testing') + '</div>' +
+      '<div class="hub-toggles">' + toggle('new-test-teams', false, 'Fill it with test teams (20 for pools, 16 for Swiss), for testing') + '</div>' +
       '<button type="button" data-act="new-tournament">Create tournament</button></div>';
     return html;
   }
@@ -388,6 +408,7 @@
   function teamsView() {
     var t = S.tournament;
     if (!t) return '<p>Create a tournament first.</p>';
+    if (isSwiss()) return swissRoundsPanel() + teamsList(false);
     var html = '';
     var poolGames = S.matches.filter(function (m) { return m.stage === 'pool'; });
     var ready = POOLS.every(function (p) {
@@ -412,7 +433,15 @@
     }
     html += '</div>';
 
+    return html + teamsList(true);
+  }
+
+  // The list of teams with edit boxes, and the add-a-team form. Pools
+  // tournaments also choose each team's pool and slot.
+  function teamsList(withPools) {
+    var html = '';
     var sorted = S.teams.slice().sort(function (a, b) {
+      if (!withPools) return a.name.localeCompare(b.name);
       var pa = a.pool || 'Z', pb = b.pool || 'Z';
       return pa === pb ? (a.slot || 9) - (b.slot || 9) : (pa < pb ? -1 : 1);
     });
@@ -422,8 +451,8 @@
       var slots = '<option value="">-</option>' + [1, 2, 3, 4, 5].map(function (n) { return opt(String(n), 'Slot ' + n, tm.slot === n); }).join('');
       html += '<div class="hub-game" data-team="' + esc(tm.id) + '"><div class="hub-game-row">' +
         '<div class="hub-game-teams"><input class="tm-name" type="text" value="' + esc(tm.name) + '" aria-label="Team name">' +
-        '<div><select class="tm-pool hub-select" aria-label="Pool">' + pools + '</select>' +
-        '<select class="tm-slot hub-select" aria-label="Slot">' + slots + '</select></div></div>' +
+        (withPools ? '<div><select class="tm-pool hub-select" aria-label="Pool">' + pools + '</select>' +
+        '<select class="tm-slot hub-select" aria-label="Slot">' + slots + '</select></div>' : '') + '</div>' +
         '<div class="hub-game-act"><button type="button" data-act="team-save" data-id="' + esc(tm.id) + '">Save</button> ' +
         '<button type="button" data-act="team-delete" data-id="' + esc(tm.id) + '">Delete</button></div></div></div>';
     });
@@ -431,10 +460,10 @@
 
     html += '<div class="hub-panel"><h3>Add a team</h3>' +
       '<input id="add-name" type="text" placeholder="Team name" style="margin-bottom:0.6em">' +
-      '<div class="hub-entry-scores"><select id="add-pool" class="hub-select"><option value="">No pool</option>' +
+      (withPools ? '<div class="hub-entry-scores"><select id="add-pool" class="hub-select"><option value="">No pool</option>' +
         POOLS.map(function (p) { return opt(p, 'Pool ' + p); }).join('') + '</select>' +
       '<select id="add-slot" class="hub-select"><option value="">-</option>' +
-        [1, 2, 3, 4, 5].map(function (n) { return opt(String(n), 'Slot ' + n); }).join('') + '</select></div>' +
+        [1, 2, 3, 4, 5].map(function (n) { return opt(String(n), 'Slot ' + n); }).join('') + '</select></div>' : '') +
       '<button type="button" data-act="team-add">Add team</button></div>';
 
     return html;
@@ -453,11 +482,14 @@
   // ---- Games
 
   function gameInfo(m) {
+    if (m.stage === 'swiss') {
+      return { title: 'Round ' + m.swiss_round + ' · #' + m.game_number + ' · Court ' + m.court, a: teamName(m.team_a), b: teamName(m.team_b), ready: true };
+    }
     if (m.stage === 'pool') {
       return { title: 'Pool ' + m.pool + ' · #' + m.game_number, a: teamName(m.team_a), b: teamName(m.team_b), ready: true };
     }
     var g = (D.bracketGames[m.stage] || []).filter(function (x) { return x.id === m.bracket_game; })[0];
-    var tpl = L.bracketTemplate(m.stage).filter(function (x) { return x.id === m.bracket_game; })[0];
+    var tpl = D.templates[m.stage].filter(function (x) { return x.id === m.bracket_game; })[0];
     return {
       title: gameTitle(m.bracket_game),
       a: g && g.teamA ? teamName(g.teamA) : slotLabel(tpl.a),
@@ -468,21 +500,29 @@
 
   function gamesView() {
     if (!S.tournament) return '<p>Create a tournament first.</p>';
-    var filters = POOLS.map(function (p) { return [p, 'Pool ' + p]; });
+    var filters = isSwiss()
+      ? D.swiss.rounds.map(function (r) { return ['R' + r.round, 'Round ' + r.round]; })
+      : POOLS.map(function (p) { return [p, 'Pool ' + p]; });
     if (S.tournament.pools_finalized) filters = filters.concat([['winners', 'Winners bracket'], ['losers', 'Losers bracket']]);
-    if (!filters.some(function (f) { return f[0] === S.gameFilter; })) S.gameFilter = 'A';
+    if (!filters.some(function (f) { return f[0] === S.gameFilter; })) S.gameFilter = filters.length ? filters[isSwiss() && !S.tournament.pools_finalized ? Math.max(0, D.swiss.rounds.length - 1) : 0][0] : 'A';
     var html = '<div class="hub-tabs">';
     filters.forEach(function (f) {
       html += '<button type="button" class="hub-tab' + (S.gameFilter === f[0] ? ' is-active' : '') + '" data-act="game-filter" data-filter="' + f[0] + '">' + f[1] + '</button>';
     });
     html += '</div>';
+    var swissRound = /^R\d+$/.test(S.gameFilter) ? parseInt(S.gameFilter.slice(1), 10) : 0;
     var list = S.matches.filter(function (m) {
+      if (swissRound) return m.stage === 'swiss' && m.swiss_round === swissRound;
       return POOLS.indexOf(S.gameFilter) >= 0 ? (m.stage === 'pool' && m.pool === S.gameFilter) : m.stage === S.gameFilter;
     });
-    if (POOLS.indexOf(S.gameFilter) >= 0) list.sort(function (a, b) { return a.game_number - b.game_number; });
+    if (POOLS.indexOf(S.gameFilter) >= 0 || swissRound) list.sort(function (a, b) { return a.game_number - b.game_number; });
     else list.sort(function (a, b) { return a.bracket_game < b.bracket_game ? -1 : 1; });
     if (!list.length) return html + '<p class="hub-muted">No games here yet.</p>';
     html += '<p class="hub-muted">Changes made here are logged and bypass the event code and the locks.</p>';
+    if (swissRound && swissRound < D.swiss.currentRound) {
+      html += '<p class="hub-muted">Round ' + (swissRound + 1) + ' has already been drawn. Changing a score here updates the standings, ' +
+        'but games already drawn keep their pairings.</p>';
+    }
     list.forEach(function (m) {
       var gi = gameInfo(m);
       var scored = hasScore(m);
@@ -506,6 +546,103 @@
     return html;
   }
 
+  // ---- Swiss rounds
+
+  function swissRoundsPanel() {
+    var t = S.tournament;
+    var sw = D.swiss;
+    var html = '<div class="hub-panel"><h3>Swiss rounds</h3>';
+    if (S.teams.length !== L.SWISS.teams) {
+      return html + '<p class="hub-muted">A Swiss tournament needs exactly ' + L.SWISS.teams + ' teams (now ' + S.teams.length +
+        '). Add or remove teams below, then draw round 1.</p></div>';
+    }
+    sw.rounds.forEach(function (r) {
+      var done = r.games.filter(hasScore).length;
+      html += '<p>Round ' + r.round + ': ' + done + ' of ' + r.games.length + ' games scored.</p>';
+    });
+    if (t.pools_finalized) return html + '<p>The Swiss rounds are finalized and the brackets are live.</p></div>';
+    if (sw.finished) {
+      html += '<p>Every team has 3 wins or 3 losses. Next: <strong>Ties &amp; finalize</strong> to create the brackets.</p>';
+    } else if (sw.canDraw) {
+      html += sw.currentRound
+        ? '<p>Round ' + sw.currentRound + ' is complete. Round ' + sw.nextRound + ' pairs teams with the same record: in each record, ' +
+          'the team with the highest Buchholz plays the lowest it has not met yet.</p>'
+        : '<p>Round 1 pairs the 16 teams at random. Games are spread over courts 1 to 4.</p>';
+      html += confirmOr('swiss-draw', 'Draw round ' + sw.nextRound, 'This creates the round ' + sw.nextRound + ' games and shows them on the site.');
+    } else {
+      var left = sw.rounds[sw.rounds.length - 1].games.filter(function (m) { return !hasScore(m); }).length;
+      html += '<p class="hub-muted">Round ' + sw.nextRound + ' can be drawn when the ' + left + ' game' + (left === 1 ? '' : 's') +
+        ' left in round ' + sw.currentRound + ' ' + (left === 1 ? 'has' : 'have') + ' a score.</p>';
+    }
+    var last = sw.rounds[sw.rounds.length - 1];
+    if (last && !last.games.some(hasScore)) {
+      html += confirmOr('swiss-undo', 'Delete round ' + last.round, 'This deletes the round ' + last.round + ' games so the round can be drawn again.');
+    }
+    var cur = last ? last.games.filter(function (m) { return !hasScore(m); }) : [];
+    html += fillPanel(cur);
+    return html + '</div>';
+  }
+
+  function drawSwissRound() {
+    var sw = D.swiss;
+    if (!sw.canDraw) { flash('This round cannot be drawn yet.', true); render(); return; }
+    var pairs = sw.currentRound === 0
+      ? L.swissFirstRound(S.teams.map(function (tm) { return tm.id; }))
+      : L.swissPairings(sw.standings, sw.played);
+    var rows = L.swissRoundGames(pairs, sw.nextRound, sw.nextNumber).map(function (g) {
+      return { tournament_id: S.tid, stage: 'swiss', swiss_round: g.round, game_number: g.gameNumber, court: g.court, team_a: g.teamA, team_b: g.teamB };
+    });
+    var rematches = pairs.filter(function (p) { return sw.played(p[0], p[1]); }).length;
+    var startStage = S.tournament.status === 'setup';
+    act(function () {
+      return request('/rest/v1/matches', 'POST', rows).then(function () {
+        // The hub shows "Swiss rounds" from round 1 on.
+        return startStage ? request('/rest/v1/tournaments?id=eq.' + S.tid, 'PATCH', { status: 'pool_play' }) : null;
+      });
+    },
+      'Round ' + sw.nextRound + ' drawn: ' + rows.length + ' games.' + (rematches ? ' ' + rematches + ' rematch' + (rematches === 1 ? ' was' : 'es were') + ' unavoidable.' : ''));
+  }
+
+  function swissFinalizeView() {
+    var t = S.tournament;
+    var sw = D.swiss;
+    var html = '';
+    var ties = D.seeds && !D.seeds.ready ? D.seeds.blockers.filter(function (b) { return b.type === 'swiss-tie'; }) : [];
+    ties.forEach(function (b) {
+      var r = sw.standings.rows.filter(function (x) { return x.teamId === b.teams[0]; })[0];
+      html += tieForm('cross', 'Seeding tie (' + r.w + '–' + r.l + ' teams)', b.teams);
+    });
+    if (S.manualRows.length) {
+      html += '<div class="hub-panel"><h3>Decisions you have made</h3>';
+      S.manualRows.forEach(function (r) {
+        html += '<div class="hub-game-row"><div class="hub-game-teams">' + esc(teamName(r.team_id)) + ' · seeding tie order ' + r.order_no +
+          '</div><div class="hub-game-act"><button type="button" data-act="tie-clear" data-team="' + esc(r.team_id) + '" data-scope="' + r.scope + '">Remove</button></div></div>';
+      });
+      html += '</div>';
+    }
+    html += '<div class="hub-panel"><h3>Finalize the Swiss rounds</h3>';
+    if (t.pools_finalized) {
+      return html + '<p>The Swiss rounds are finalized and the brackets are live.</p>' +
+        confirmOr('reopen', 'Reopen the Swiss rounds', 'This removes the brackets so Swiss scores can be changed. Any bracket scores entered will be lost.') + '</div>';
+    }
+    if (!sw.finished) {
+      return html + '<p class="hub-muted">Not ready yet: every team needs 3 wins or 3 losses, and every game a score' +
+        (sw.currentRound ? ' (now on round ' + sw.currentRound + ')' : '') + '.</p></div>';
+    }
+    if (ties.length) return html + '<p>Not ready yet: a tie above needs your decision. It only sets seeds; who is in which bracket is already settled.</p></div>';
+    var list = function (ids) {
+      return ids.map(function (id, i) {
+        var r = sw.standings.rows.filter(function (x) { return x.teamId === id; })[0];
+        return (i + 1) + '. ' + esc(teamName(id)) + ' (' + r.w + '–' + r.l + ')';
+      }).join(' · ');
+    };
+    return html + '<p>Every team is placed. Seeds (by record, then Buchholz, then point difference):</p>' +
+      '<p><strong>Winners bracket:</strong> ' + list(D.seeds.winnersSeeds) + '</p>' +
+      '<p><strong>Losers bracket:</strong> ' + list(D.seeds.losersSeeds) + '</p>' +
+      '<p class="hub-muted">First round: 1 v 8, 4 v 5, 2 v 7, 3 v 6, swapped where needed so teams that already played don\'t meet again.</p>' +
+      confirmOr('finalize', 'Finalize the Swiss rounds and create the brackets', 'Swiss scores will be frozen for players.') + '</div>';
+  }
+
   // ---- Ties and finalize
 
   function tieForm(scope, title, teamIds) {
@@ -521,6 +658,7 @@
   function finalizeView() {
     var t = S.tournament;
     if (!t) return '<p>Create a tournament first.</p>';
+    if (isSwiss()) return swissFinalizeView();
     var html = '';
     var anyOpen = false;
 
@@ -649,8 +787,9 @@
 
   function saveTeam(id) {
     var row = teamRow(id);
-    var pool = row.querySelector('.tm-pool').value || null;
-    var slot = row.querySelector('.tm-slot').value ? parseInt(row.querySelector('.tm-slot').value, 10) : null;
+    var poolEl = row.querySelector('.tm-pool'), slotEl = row.querySelector('.tm-slot');
+    var pool = poolEl && poolEl.value ? poolEl.value : null;
+    var slot = slotEl && slotEl.value ? parseInt(slotEl.value, 10) : null;
     var name = row.querySelector('.tm-name').value.trim();
     if (!name) { flash('A team needs a name.', true); render(); return; }
     if ((pool === null) !== (slot === null)) { flash('Choose both a pool and a slot, or neither.', true); render(); return; }
@@ -687,8 +826,9 @@
     if (!left) return '';
     if (S.filling) return '<div class="hub-test"><p><strong>Testing:</strong> filling scores… ' + S.filling + '</p></div>';
     return '<div class="hub-test"><p><strong>Testing:</strong> this tournament uses the test teams, so you can fill the ' + left +
-      ' unscored pool game' + (left === 1 ? '' : 's') + ' with random valid scores, then go to Ties &amp; finalize.</p>' +
-      confirmOr('fill-scores', 'Fill pool scores', 'This puts random scores on ' + left + ' pool games.') + '</div>';
+      ' unscored ' + (isSwiss() ? 'game' + (left === 1 ? '' : 's') + ' in this round' : 'pool game' + (left === 1 ? '' : 's')) +
+      ' with random valid scores' + (isSwiss() ? '.' : ', then go to Ties &amp; finalize.') + '</p>' +
+      confirmOr('fill-scores', isSwiss() ? 'Fill this round\'s scores' : 'Fill pool scores', 'This puts random scores on ' + left + ' games.') + '</div>';
   }
 
   // A random final: usually 21 to 0-19, sometimes a deuce game like 24-22.
@@ -700,7 +840,9 @@
   }
 
   function fillScores() {
-    var todo = S.matches.filter(function (m) { return m.stage === 'pool' && !hasScore(m); });
+    var todo = S.matches.filter(function (m) {
+      return isSwiss() ? m.stage === 'swiss' && m.swiss_round === D.swiss.currentRound && !hasScore(m) : m.stage === 'pool' && !hasScore(m);
+    });
     var done = 0;
     S.confirm = null;
     S.filling = '0 of ' + todo.length;
@@ -720,7 +862,7 @@
     });
     act(function () {
       return chain.then(function () { S.filling = null; }, function (e) { S.filling = null; throw e; });
-    }, 'Filled ' + todo.length + ' pool games with random scores.');
+    }, 'Filled ' + todo.length + (isSwiss() ? ' games' : ' pool games') + ' with random scores.');
   }
 
   function createSchedule() {
@@ -815,19 +957,25 @@
         var nn = val('new-name').trim();
         if (!nn) { flash('Give the tournament a name.', true); render(); break; }
         var withTeams = isOn('new-test-teams');
+        var fmt = val('new-format') === 'swiss' ? 'swiss' : 'pools';
         var newCode = val('new-code').trim();
         if (newCode && newCode.length < 6) { flash('The event code must be at least 6 characters.', true); render(); break; }
         act(function () {
-          return request('/rest/v1/tournaments', 'POST', { name: nn, status: 'setup' }, { Prefer: 'return=representation' })
+          var body = { name: nn, status: 'setup' };
+          if (fmt === 'swiss') body.format = 'swiss'; // pools is the database default
+          return request('/rest/v1/tournaments', 'POST', body, { Prefer: 'return=representation' })
             .then(function (rows) {
               if (!rows || !rows[0]) return null;
               S.tid = rows[0].id;
               return Promise.all([
-                withTeams ? request('/rest/v1/teams', 'POST', testTeamRows(S.tid)) : null,
+                withTeams ? request('/rest/v1/teams', 'POST', testTeamRows(S.tid, fmt)) : null,
                 newCode ? rpc('set_event_code', { p_tournament_id: S.tid, p_code: newCode }).then(function () { S.qrCode = newCode; }) : null
               ]);
             });
-        }, (withTeams ? 'Tournament created with 20 test teams. Next: create the pool schedule on the Teams & schedule tab.' : 'Tournament created.') +
+        }, (withTeams
+          ? (fmt === 'swiss' ? 'Tournament created with 16 test teams. Next: draw round 1 on the Teams & rounds tab.'
+            : 'Tournament created with 20 test teams. Next: create the pool schedule on the Teams & schedule tab.')
+          : 'Tournament created.') +
           (newCode ? ' Event code set.' : ' Remember to set an event code before players enter scores.'));
         break;
       }
@@ -847,6 +995,16 @@
         act(function () { return request('/rest/v1/teams?id=eq.' + id, 'DELETE'); }, 'Team deleted.');
         break;
       case 'schedule-create': createSchedule(); break;
+      case 'swiss-draw': S.confirm = 'swiss-draw'; render(); break;
+      case 'swiss-draw-yes': S.confirm = null; drawSwissRound(); break;
+      case 'swiss-undo': S.confirm = 'swiss-undo'; render(); break;
+      case 'swiss-undo-yes': {
+        var lastRound = D.swiss.currentRound;
+        act(function () {
+          return request('/rest/v1/matches?tournament_id=eq.' + tid + '&stage=eq.swiss&swiss_round=eq.' + lastRound, 'DELETE');
+        }, 'Round ' + lastRound + ' deleted.');
+        break;
+      }
       case 'fill-scores': S.confirm = 'fill-scores'; render(); break;
       case 'fill-scores-yes': fillScores(); break;
       case 'schedule-delete': S.confirm = 'schedule-delete'; render(); break;
@@ -882,11 +1040,11 @@
 
       case 'finalize': S.confirm = 'finalize'; render(); break;
       case 'finalize-yes':
-        act(function () { return rpc('finalize_pools', { p_tournament_id: tid }); }, 'Pools finalized. The brackets are live.');
+        act(function () { return rpc('finalize_pools', { p_tournament_id: tid }); }, isSwiss() ? 'Swiss rounds finalized. The brackets are live.' : 'Pools finalized. The brackets are live.');
         break;
       case 'reopen': S.confirm = 'reopen'; render(); break;
       case 'reopen-yes':
-        act(function () { return rpc('reopen_pools', { p_tournament_id: tid, p_force: true }); }, 'Pool play reopened.');
+        act(function () { return rpc('reopen_pools', { p_tournament_id: tid, p_force: true }); }, isSwiss() ? 'Swiss rounds reopened.' : 'Pool play reopened.');
         break;
       default: break;
     }

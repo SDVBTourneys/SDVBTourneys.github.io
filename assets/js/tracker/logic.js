@@ -5,9 +5,19 @@
  * reused in the browser. Loads as window.TrackerLogic in the browser and as a
  * CommonJS module in Node.
  *
- * Format: 20 teams, 4 pools of 5, round robin to 21 (win by 2, no cap).
- * Top 3 per pool -> winners bracket (pool winners get a bye), bottom 2 per
- * pool -> losers bracket. Both brackets single elimination to 21, no cap.
+ * Two formats, every game to 21 (win by 2, no cap):
+ *
+ * "pools": 20 teams, 4 pools of 5, round robin. Top 3 per pool -> winners
+ * bracket (pool winners get a bye), bottom 2 per pool -> losers bracket.
+ *
+ * "swiss": 16 teams. Swiss rounds: round 1 is drawn at random, then teams
+ * with the same record play each other (no rematches where possible). A
+ * team that reaches 3 wins goes to the winners bracket, one that reaches 3
+ * losses to the losers bracket, so it ends after at most 5 rounds with
+ * exactly 8 and 8. Ranked by wins, then Buchholz (the total wins of the
+ * teams you played), then point difference.
+ *
+ * Both brackets are single elimination.
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) {
@@ -301,8 +311,15 @@
     { id: 'L-F', round: 3, a: { winnerOf: 'L-SF-1' }, b: { winnerOf: 'L-SF-2' } }
   ];
 
-  function bracketTemplate(kind) {
-    var t = kind === 'winners' ? WINNERS_TEMPLATE : kind === 'losers' ? LOSERS_TEMPLATE : null;
+  // Swiss format: both brackets are 8 teams, no byes.
+  var SWISS_WINNERS_TEMPLATE = LOSERS_TEMPLATE.map(function (g) {
+    var w = function (side) { return side.winnerOf ? { winnerOf: 'W' + side.winnerOf.slice(1) } : side; };
+    return { id: 'W' + g.id.slice(1), round: g.round, a: w(g.a), b: w(g.b) };
+  });
+
+  function bracketTemplate(kind, format) {
+    var t = kind === 'winners' ? (format === 'swiss' ? SWISS_WINNERS_TEMPLATE : WINNERS_TEMPLATE)
+      : kind === 'losers' ? LOSERS_TEMPLATE : null;
     if (!t) throw new Error('Unknown bracket kind: ' + kind);
     return t;
   }
@@ -314,16 +331,19 @@
    * pairs: [[teamA, teamB], ...]; poolOf: { teamId: poolName }
    */
   function avoidRematches(pairs, poolOf) {
+    // poolOf may also be a function (a, b) -> true when a and b should not
+    // meet (Swiss: they already played).
+    var clash = typeof poolOf === 'function' ? poolOf : function (x, y) { return poolOf[x] === poolOf[y]; };
     var out = pairs.map(function (p) { return p.slice(); });
     for (var i = 0; i < out.length; i++) {
-      if (poolOf[out[i][0]] !== poolOf[out[i][1]]) continue;
+      if (!clash(out[i][0], out[i][1])) continue;
       var order = out.map(function (_, j) { return j; })
         .filter(function (j) { return j !== i; })
         .sort(function (x, y) { return (Math.abs(x - i) - Math.abs(y - i)) || (x - y); });
       for (var k = 0; k < order.length; k++) {
         var j = order[k];
-        var okI = poolOf[out[i][0]] !== poolOf[out[j][1]];
-        var okJ = poolOf[out[j][0]] !== poolOf[out[i][1]];
+        var okI = !clash(out[i][0], out[j][1]);
+        var okJ = !clash(out[j][0], out[i][1]);
         if (okI && okJ) {
           var tmp = out[i][1];
           out[i][1] = out[j][1];
@@ -339,9 +359,9 @@
    * Place seeded teams into a bracket. Games where both sides are seeds
    * (winners round 1, losers quarterfinals) get the same-pool swap rule.
    */
-  function buildBracket(kind, seedTeams, poolOf) {
-    var template = bracketTemplate(kind);
-    var expected = kind === 'winners' ? 12 : 8;
+  function buildBracket(kind, seedTeams, poolOf, format) {
+    var template = bracketTemplate(kind, format);
+    var expected = template.reduce(function (n, g) { return n + (g.a.seed ? 1 : 0) + (g.b.seed ? 1 : 0); }, 0);
     if (seedTeams.length !== expected) {
       throw new Error(kind + ' bracket needs ' + expected + ' seeds, got ' + seedTeams.length + '.');
     }
@@ -439,6 +459,179 @@
   }
 
   // ---------------------------------------------------------------------
+  // Swiss rounds (16 teams; 3 wins -> winners bracket, 3 losses -> losers)
+  // ---------------------------------------------------------------------
+
+  var SWISS = { teams: 16, wins: 3, losses: 3, courts: 4 };
+
+  /**
+   * Standings for the Swiss stage.
+   * matches: [{ teamA, teamB, scoreA, scoreB }]; unplayed games have null scores.
+   * opts.manualOrder: { teamId: n } settles ties the rules cannot (lower first).
+   *
+   * Order: more wins, fewer losses, Buchholz (sum of your opponents' wins),
+   * point difference, then head-to-head when exactly two teams are tied and
+   * have played, then the host's order. A tie still open after that is
+   * reported (needsManual) only once every team's fate is settled, since it
+   * only matters for bracket seeding.
+   */
+  function swissStandings(teamIds, matches, opts) {
+    var manual = (opts && opts.manualOrder) || {};
+    var st = {};
+    teamIds.forEach(function (id) { st[id] = { teamId: id, w: 0, l: 0, pf: 0, pa: 0, opponents: [], beat: {} }; });
+    var unscored = 0;
+    matches.forEach(function (m) {
+      var a = st[m.teamA], b = st[m.teamB];
+      if (!a || !b) return;
+      if (!Number.isInteger(m.scoreA) || !Number.isInteger(m.scoreB)) { unscored++; return; }
+      a.opponents.push(m.teamB); b.opponents.push(m.teamA);
+      a.pf += m.scoreA; a.pa += m.scoreB; b.pf += m.scoreB; b.pa += m.scoreA;
+      if (m.scoreA > m.scoreB) { a.w++; b.l++; a.beat[m.teamB] = true; } else { b.w++; a.l++; b.beat[m.teamA] = true; }
+    });
+    var rows = teamIds.map(function (id) {
+      var r = st[id];
+      r.diff = r.pf - r.pa;
+      r.buchholz = r.opponents.reduce(function (n, o) { return n + st[o].w; }, 0);
+      r.status = r.w >= SWISS.wins ? 'winners' : r.l >= SWISS.losses ? 'losers' : 'alive';
+      r.tiebreak = null;
+      return r;
+    });
+    var key = function (r) { return [-r.w, r.l, -r.buchholz, -r.diff]; };
+    var cmpKey = function (x, y) {
+      var kx = key(x), ky = key(y);
+      for (var i = 0; i < kx.length; i++) if (kx[i] !== ky[i]) return kx[i] - ky[i];
+      return 0;
+    };
+    rows.sort(function (x, y) { return cmpKey(x, y) || (teamIds.indexOf(x.teamId) - teamIds.indexOf(y.teamId)); });
+
+    // Settle groups still level on every number.
+    var unresolved = [];
+    var out = [];
+    for (var i = 0; i < rows.length;) {
+      var j = i + 1;
+      while (j < rows.length && cmpKey(rows[i], rows[j]) === 0) j++;
+      var grp = rows.slice(i, j);
+      if (grp.length === 2 && (grp[0].beat[grp[1].teamId] || grp[1].beat[grp[0].teamId])) {
+        if (grp[1].beat[grp[0].teamId]) grp.reverse();
+        grp.forEach(function (r) { r.tiebreak = 'head-to-head'; });
+      } else if (grp.length > 1) {
+        var allManual = grp.every(function (r) { return manual[r.teamId] !== undefined; });
+        if (allManual) {
+          grp.sort(function (x, y) { return manual[x.teamId] - manual[y.teamId]; });
+          grp.forEach(function (r) { r.tiebreak = 'manual'; });
+        } else {
+          grp.forEach(function (r) { r.tiebreak = 'unresolved'; });
+          unresolved.push(grp.map(function (r) { return r.teamId; }));
+        }
+      }
+      out = out.concat(grp);
+      i = j;
+    }
+    out.forEach(function (r, k) { r.rank = k + 1; });
+
+    var decided = out.every(function (r) { return r.status !== 'alive'; });
+    var complete = teamIds.length === SWISS.teams && decided && unscored === 0;
+    return {
+      rows: out,
+      complete: complete,
+      unscored: unscored,
+      needsManual: complete && unresolved.length > 0,
+      unresolvedGroups: complete ? unresolved : []
+    };
+  }
+
+  /**
+   * Pair the teams still playing for the next round. Teams with the same
+   * record play each other: within a record the team with the highest
+   * Buchholz meets the lowest that it has not played yet. A team that cannot
+   * be paired in its record (odd group) drops to the next record down. If no
+   * pairing without a rematch exists, the fewest rematches are allowed.
+   * standings: swissStandings(...); played(a, b) -> true if a and b met.
+   * Returns [[teamA, teamB], ...], best records first.
+   */
+  function swissPairings(standings, played) {
+    var alive = standings.rows.filter(function (r) { return r.status === 'alive'; });
+    var groups = [];
+    alive.forEach(function (r) {
+      var last = groups[groups.length - 1];
+      if (last && last.w === r.w && last.l === r.l) last.rows.push(r);
+      else groups.push({ w: r.w, l: r.l, rows: [r] });
+    });
+    // Best first; inside a group by Buchholz, then point difference.
+    groups.sort(function (x, y) { return (y.w - x.w) || (x.l - y.l); });
+    groups.forEach(function (g) {
+      g.rows.sort(function (x, y) { return (y.buchholz - x.buchholz) || (y.diff - x.diff) || (x.rank - y.rank); });
+    });
+
+    // Top vs bottom, backtracking to avoid rematches. maxRematches is how
+    // many rematches the search may use.
+    function pairUp(list, maxRematches) {
+      if (!list.length) return [];
+      var first = list[0];
+      for (var k = list.length - 1; k >= 1; k--) {
+        var re = played(first.teamId, list[k].teamId) ? 1 : 0;
+        if (re > maxRematches) continue;
+        var rest = list.slice(1, k).concat(list.slice(k + 1));
+        var sub = pairUp(rest, maxRematches - re);
+        if (sub) return [[first.teamId, list[k].teamId]].concat(sub);
+      }
+      return null;
+    }
+    function pairGroup(list) {
+      for (var allow = 0; allow <= list.length / 2; allow++) {
+        var r = pairUp(list, allow);
+        if (r) return r;
+      }
+      return [];
+    }
+
+    var pairs = [];
+    var carry = [];
+    groups.forEach(function (g, gi) {
+      var list = carry.concat(g.rows);
+      carry = [];
+      if (list.length % 2 === 1 && gi < groups.length - 1) carry = [list.pop()];
+      pairs = pairs.concat(pairGroup(list.length % 2 ? list.slice(0, -1) : list));
+    });
+    return pairs;
+  }
+
+  /** Round 1: shuffle the teams (random() defaults to Math.random) and pair in order. */
+  function swissFirstRound(teamIds, random) {
+    var rnd = random || Math.random;
+    var ids = teamIds.slice();
+    for (var i = ids.length - 1; i > 0; i--) {
+      var j = Math.floor(rnd() * (i + 1));
+      var t = ids[i]; ids[i] = ids[j]; ids[j] = t;
+    }
+    var pairs = [];
+    for (var k = 0; k + 1 < ids.length; k += 2) pairs.push([ids[k], ids[k + 1]]);
+    return pairs;
+  }
+
+  /** Games for one round: numbered on from firstNumber, spread over the courts. */
+  function swissRoundGames(pairs, round, firstNumber) {
+    return pairs.map(function (p, i) {
+      return { round: round, gameNumber: firstNumber + i, court: (i % SWISS.courts) + 1, teamA: p[0], teamB: p[1] };
+    });
+  }
+
+  /**
+   * Bracket seeds once the Swiss stage is over: the 8 teams with 3 wins in
+   * standings order (3-0 first) and the 8 with 3 losses (2-3 first).
+   */
+  function seedSwiss(standings) {
+    if (!standings.complete) return { ready: false, blockers: [{ type: 'swiss-incomplete' }] };
+    if (standings.needsManual) {
+      return { ready: false, blockers: standings.unresolvedGroups.map(function (g) { return { type: 'swiss-tie', teams: g }; }) };
+    }
+    var w = standings.rows.filter(function (r) { return r.status === 'winners'; }).map(function (r) { return r.teamId; });
+    var l = standings.rows.filter(function (r) { return r.status === 'losers'; }).map(function (r) { return r.teamId; });
+    if (w.length !== 8 || l.length !== 8) return { ready: false, blockers: [{ type: 'swiss-incomplete' }] };
+    return { ready: true, winnersSeeds: w, losersSeeds: l };
+  }
+
+  // ---------------------------------------------------------------------
   // Everything the hub and the admin page need, from raw database rows
   // ---------------------------------------------------------------------
 
@@ -486,7 +679,17 @@
       if (d.standings[p].rows.length !== 5) allFive = false;
     });
 
-    if (allFive) d.seeds = seedBrackets(d.standings, { manualOrder: manual.cross });
+    var format = input.format === 'swiss' ? 'swiss' : 'pools';
+    d.format = format;
+    var conflict = null;
+    if (format === 'swiss') {
+      d.swiss = deriveSwiss(input.teams || [], matches, manual);
+      d.seeds = seedSwiss(d.swiss.standings);
+      conflict = d.swiss.played;
+    } else if (allFive) {
+      d.seeds = seedBrackets(d.standings, { manualOrder: manual.cross });
+    }
+    d.templates = { winners: bracketTemplate('winners', format), losers: bracketTemplate('losers', format) };
 
     if (input.poolsFinalized && d.seeds && d.seeds.ready) {
       ['winners', 'losers'].forEach(function (kind) {
@@ -497,14 +700,59 @@
           if (scored(m)) results[m.bracket_game] = { scoreA: m.score_a, scoreB: m.score_b };
         });
         var seeds = kind === 'winners' ? d.seeds.winnersSeeds : d.seeds.losersSeeds;
-        d.brackets[kind] = buildBracket(kind, seeds, d.seeds.poolOf);
+        d.brackets[kind] = buildBracket(kind, seeds, conflict || d.seeds.poolOf, format);
         d.bracketGames[kind] = resolveBracket(d.brackets[kind], results);
       });
     }
     return d;
   }
 
+  /**
+   * The Swiss stage from database rows: standings, games by round, and what
+   * the host can do next.
+   */
+  function deriveSwiss(teams, matches, manual) {
+    var ids = teams.map(function (t) { return t.id; });
+    var games = matches.filter(function (m) { return m.stage === 'swiss'; })
+      .sort(function (a, b) { return (a.swiss_round - b.swiss_round) || (a.game_number - b.game_number); });
+    var met = {};
+    games.forEach(function (m) { met[m.team_a + '|' + m.team_b] = true; met[m.team_b + '|' + m.team_a] = true; });
+    var standings = swissStandings(ids, games.map(function (m) {
+      return { teamA: m.team_a, teamB: m.team_b, scoreA: m.score_a, scoreB: m.score_b };
+    }), { manualOrder: manual.cross });
+    var rounds = [];
+    games.forEach(function (m) {
+      var r = rounds[m.swiss_round - 1];
+      if (!r) r = rounds[m.swiss_round - 1] = { round: m.swiss_round, games: [] };
+      r.games.push(m);
+    });
+    rounds = rounds.filter(Boolean);
+    var current = rounds.length ? rounds[rounds.length - 1] : null;
+    var currentDone = !!current && current.games.every(function (m) { return m.score_a !== null && m.score_a !== undefined; });
+    var decided = standings.rows.length > 0 && standings.rows.every(function (r) { return r.status !== 'alive'; });
+    return {
+      standings: standings,
+      games: games,
+      rounds: rounds,
+      currentRound: current ? current.round : 0,
+      currentDone: currentDone,
+      finished: currentDone && decided,
+      // The next round can be drawn once every game so far has a score.
+      canDraw: ids.length === SWISS.teams && (!current || (currentDone && !decided)),
+      nextRound: current ? current.round + 1 : 1,
+      nextNumber: games.reduce(function (n, m) { return Math.max(n, m.game_number); }, 0) + 1,
+      played: function (a, b) { return !!met[a + '|' + b]; }
+    };
+  }
+
   return {
+    SWISS: SWISS,
+    swissStandings: swissStandings,
+    swissPairings: swissPairings,
+    swissFirstRound: swissFirstRound,
+    swissRoundGames: swissRoundGames,
+    seedSwiss: seedSwiss,
+    deriveSwiss: deriveSwiss,
     deriveTournament: deriveTournament,
     WIN_SCORE: WIN_SCORE,
     validateScore: validateScore,

@@ -435,3 +435,152 @@ test('deriveTournament: pools without five teams do not crash', () => {
   assert.equal(d.seeds, null);
   assert.equal(d.standings.A.rows.length, 0);
 });
+
+// ---------------------------------------------------------------------------
+// Swiss format
+// ---------------------------------------------------------------------------
+
+// A seeded random generator, so failures can be reproduced.
+function rng(seed) {
+  let s = seed >>> 0;
+  return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+}
+
+// Play a whole Swiss stage the way the host page does: draw, score, draw...
+function playSwiss(seed) {
+  const rand = rng(seed);
+  const teams = Array.from({ length: 16 }, (_, i) => ({ id: 'T' + (i + 1), name: 'Team ' + (i + 1) }));
+  const matches = [];
+  let rounds = 0;
+  for (;;) {
+    const sw = L.deriveSwiss(teams, matches, { cross: {} });
+    if (!sw.canDraw) return { sw, matches, rounds };
+    const pairs = sw.currentRound === 0
+      ? L.swissFirstRound(teams.map((t) => t.id), rand)
+      : L.swissPairings(sw.standings, sw.played);
+    L.swissRoundGames(pairs, sw.nextRound, sw.nextNumber).forEach((g) => {
+      const aWins = rand() < 0.5;
+      matches.push({ id: 'm' + g.gameNumber, stage: 'swiss', swiss_round: g.round, game_number: g.gameNumber, court: g.court,
+        team_a: g.teamA, team_b: g.teamB, score_a: aWins ? 21 : 15, score_b: aWins ? 15 : 21 });
+    });
+    rounds++;
+    assert.ok(rounds <= 5, 'never more than 5 rounds');
+  }
+}
+
+test('Swiss: every run ends in 5 rounds or fewer with exactly 8 and 8', () => {
+  for (let seed = 1; seed <= 300; seed++) {
+    const { sw, matches, rounds } = playSwiss(seed);
+    assert.equal(sw.finished, true, 'seed ' + seed);
+    assert.ok(rounds <= 5 && matches.length <= 33, 'seed ' + seed);
+    const s = L.seedSwiss(sw.standings);
+    // Ties that only the host can break are allowed; otherwise seeds are 8 and 8.
+    if (s.ready) {
+      assert.equal(s.winnersSeeds.length, 8);
+      assert.equal(s.losersSeeds.length, 8);
+    } else {
+      assert.ok(s.blockers.every((b) => b.type === 'swiss-tie'), 'seed ' + seed);
+    }
+  }
+});
+
+test('Swiss: teams only meet teams with the same record, and never twice', () => {
+  for (let seed = 1; seed <= 300; seed++) {
+    const { matches } = playSwiss(seed);
+    const seen = new Set();
+    const rec = {};
+    const byRound = {};
+    matches.forEach((m) => { (byRound[m.swiss_round] = byRound[m.swiss_round] || []).push(m); });
+    Object.keys(byRound).sort((a, b) => a - b).forEach((r) => {
+      const inRound = new Set();
+      byRound[r].forEach((m) => {
+        const ra = rec[m.team_a] || [0, 0], rb = rec[m.team_b] || [0, 0];
+        assert.deepEqual(ra, rb, 'same record, seed ' + seed + ' round ' + r);
+        const key = [m.team_a, m.team_b].sort().join('|');
+        assert.ok(!seen.has(key), 'no rematch, seed ' + seed);
+        seen.add(key);
+        assert.ok(!inRound.has(m.team_a) && !inRound.has(m.team_b), 'one game per team per round');
+        inRound.add(m.team_a); inRound.add(m.team_b);
+      });
+      byRound[r].forEach((m) => {
+        const ra = rec[m.team_a] || [0, 0], rb = rec[m.team_b] || [0, 0];
+        rec[m.team_a] = m.score_a > m.score_b ? [ra[0] + 1, ra[1]] : [ra[0], ra[1] + 1];
+        rec[m.team_b] = m.score_b > m.score_a ? [rb[0] + 1, rb[1]] : [rb[0], rb[1] + 1];
+      });
+    });
+  }
+});
+
+test('Swiss: games spread over 4 courts, numbered on from the last round', () => {
+  const games = L.swissRoundGames([['a', 'b'], ['c', 'd'], ['e', 'f'], ['g', 'h'], ['i', 'j']], 2, 9);
+  assert.deepEqual(games.map((g) => g.court), [1, 2, 3, 4, 1]);
+  assert.deepEqual(games.map((g) => g.gameNumber), [9, 10, 11, 12, 13]);
+  assert.ok(games.every((g) => g.round === 2));
+});
+
+test('Swiss standings: wins, then fewer losses, then Buchholz, then diff', () => {
+  // A beat B and C; D beat E. B beat E. A: 2-0, B: 1-1, D: 1-0, C: 0-1, E: 0-2.
+  const st = L.swissStandings(['A', 'B', 'C', 'D', 'E'], [
+    g('A', 'B', 21, 10), g('A', 'C', 21, 19), g('D', 'E', 21, 5), g('B', 'E', 21, 18)
+  ]);
+  assert.deepEqual(ids(st.rows), ['A', 'D', 'B', 'C', 'E']);
+  const row = (id) => st.rows.find((r) => r.teamId === id);
+  assert.equal(row('A').buchholz, 1); // B has 1 win, C has 0
+  assert.equal(row('B').buchholz, 2); // A 2 + E 0
+  assert.equal(row('E').buchholz, 2); // D 1 + B 1
+});
+
+test('Swiss standings: Buchholz breaks a tie in record, then diff', () => {
+  // X and Y are both 1-0. X beat P (who then won), Y beat Q (who lost again).
+  const st = L.swissStandings(['X', 'Y', 'P', 'Q', 'R', 'S'], [
+    g('Y', 'Q', 21, 0), g('X', 'P', 21, 19), g('P', 'R', 21, 0), g('S', 'Q', 21, 3)
+  ]);
+  const order = ids(st.rows);
+  assert.ok(order.indexOf('X') < order.indexOf('Y'), 'X has the better Buchholz');
+});
+
+test('Swiss standings: head-to-head for two teams level on everything, host order otherwise', () => {
+  // A and B: both 1-1, same Buchholz and diff, and A beat B.
+  const games = [g('A', 'B', 21, 19), g('B', 'C', 21, 19), g('C', 'A', 21, 19)];
+  let st = L.swissStandings(['B', 'A', 'C'], games);
+  // All three are 1-1 with equal numbers: a three-way tie.
+  assert.equal(st.rows.every((r) => r.tiebreak === 'unresolved'), true);
+  st = L.swissStandings(['B', 'A', 'C'], games, { manualOrder: { C: 1, A: 2, B: 3 } });
+  assert.deepEqual(ids(st.rows), ['C', 'A', 'B']);
+});
+
+test('Swiss pairings: highest Buchholz meets the lowest in the same record', () => {
+  const rows = [
+    { teamId: 'a', w: 1, l: 0, buchholz: 3, diff: 0, rank: 1, status: 'alive' },
+    { teamId: 'b', w: 1, l: 0, buchholz: 2, diff: 0, rank: 2, status: 'alive' },
+    { teamId: 'c', w: 1, l: 0, buchholz: 1, diff: 0, rank: 3, status: 'alive' },
+    { teamId: 'd', w: 1, l: 0, buchholz: 0, diff: 0, rank: 4, status: 'alive' }
+  ];
+  const pairs = L.swissPairings({ rows }, () => false);
+  assert.deepEqual(pairs, [['a', 'd'], ['b', 'c']]);
+  // a already played d: a takes c instead.
+  const again = L.swissPairings({ rows }, (x, y) => [x, y].sort().join('') === 'ad');
+  assert.deepEqual(again, [['a', 'c'], ['b', 'd']]);
+});
+
+test('Swiss brackets: 8 seeds each, 1v8 4v5 2v7 3v6, and a full tournament resolves', () => {
+  let run = null;
+  for (let seed = 1; seed < 100 && !run; seed++) {
+    const r = playSwiss(seed);
+    if (L.seedSwiss(r.sw.standings).ready) run = r;
+  }
+  const teams = Array.from({ length: 16 }, (_, i) => ({ id: 'T' + (i + 1), name: 'Team ' + (i + 1), pool: null, slot: null }));
+  const d = L.deriveTournament({ teams, matches: run.matches, manual: { pool: {}, cross: {} }, poolsFinalized: true, format: 'swiss' });
+  assert.equal(d.format, 'swiss');
+  assert.equal(d.bracketGames.winners.length, 7);
+  assert.equal(d.bracketGames.losers.length, 7);
+  assert.deepEqual(d.bracketGames.winners.map((x) => x.id), ['W-QF-1', 'W-QF-2', 'W-QF-3', 'W-QF-4', 'W-SF-1', 'W-SF-2', 'W-F']);
+  // Every first-round game is ready, between two different seeded teams.
+  d.bracketGames.winners.filter((x) => x.round === 1).forEach((x) => {
+    assert.equal(x.status, 'ready');
+    assert.notEqual(x.teamA, x.teamB);
+  });
+  // 3-0 teams are the top seeds.
+  const top = d.seeds.winnersSeeds.slice(0, 2).map((id) => d.swiss.standings.rows.find((r) => r.teamId === id));
+  assert.ok(top.every((r) => r.l === 0));
+});
