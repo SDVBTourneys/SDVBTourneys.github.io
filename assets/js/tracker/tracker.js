@@ -782,17 +782,32 @@
     var html = '<p class="hub-muted">' + played + ' of ' + cur.games.length + ' games played</p>';
     if (sw.finished) return html + '<div class="hub-court is-done">The Swiss rounds are done.</div>';
     if (sw.currentDone) return html + '<div class="hub-court is-done">Round ' + sw.currentRound + ' is done. The host draws round ' + sw.nextRound + ' next.</div>';
-    html += '<div class="hub-court">';
+    // On now: the first unscored game on each court. Every line is a game in
+    // progress, so they all get the "now" look (is-all-now).
+    var line = function (label, m) {
+      var mine = state.myTeam && (m.team_a === state.myTeam || m.team_b === state.myTeam);
+      return '<div class="hub-court-row' + (mine ? ' is-mine' : '') + '"><span class="hub-court-label">' + label + '</span>' +
+        '<span class="hub-court-no">#' + m.game_number + '</span>' +
+        '<span class="hub-court-teams">' + esc(teamName(m.team_a)) + ' <span class="hub-muted">vs</span> ' + esc(teamName(m.team_b)) + '</span></div>';
+    };
+    var now = {};
+    html += '<div class="hub-court is-all-now">';
     for (var c = 1; c <= L.SWISS.courts; c++) {
       var open = cur.games.filter(function (m) { return m.court === c && !hasScore(m); });
       if (!open.length) continue;
-      var m = open[0];
-      var mine = state.myTeam && (m.team_a === state.myTeam || m.team_b === state.myTeam);
-      html += '<div class="hub-court-row' + (mine ? ' is-mine' : '') + '"><span class="hub-court-label">Ct ' + c + '</span>' +
-        '<span class="hub-court-no">#' + m.game_number + '</span>' +
-        '<span class="hub-court-teams">' + esc(teamName(m.team_a)) + ' <span class="hub-muted">vs</span> ' + esc(teamName(m.team_b)) + '</span></div>';
+      now[open[0].id] = true;
+      html += line('Ct ' + c, open[0]);
     }
-    return html + '</div>';
+    html += '</div>';
+    // Up next: the rest of the round, in order, no courts: each starts on
+    // whichever court frees up first.
+    var next = cur.games.filter(function (m) { return !hasScore(m) && !now[m.id]; });
+    if (next.length) {
+      html += '<div class="hub-court hub-up-next"><div class="hub-up-next-title">Up next</div>';
+      next.forEach(function (m) { html += line('', m); });
+      html += '</div>';
+    }
+    return html;
   }
 
   function renderSwissHome() {
