@@ -205,3 +205,20 @@ html.hub-modal-open, html.hub-modal-open body { overflow: hidden; }
 /* Player QR code (host page). White background so phones can scan it. */
 .hub-qr { width: 14rem; max-width: 100%; margin: 0.8em 0; padding: 0.6em; background: #fff; border-radius: 6px; }
 .hub-qr svg { display: block; width: 100%; height: auto; }
+
+/* Team picker pop-up (first QR scan, or "re-select" on My team) */
+.hub-modal-card.hub-picker { width: 30rem; }
+.hub-picker-pool { margin-bottom: 0.9em; }
+.hub-picker-pool h4 { margin-bottom: 0.4em; }
+.hub-picker-teams { display: grid; grid-template-columns: 1fr 1fr; gap: 0.45em; }
+.hub-modal button.hub-picker-team {
+  min-height: 2.5em; padding: 0.35em 0.65em; text-align: left; white-space: normal; line-height: 1.2;
+  border: 1px solid #4a5258; border-radius: 6px; background: #242a2f; font-weight: 700;
+  font-size: 0.9em; letter-spacing: 0.02em;
+}
+.hub-modal button.hub-picker-team:hover { border-color: var(--hub-mine); background: rgba(95, 180, 255, 0.12); }
+.hub-modal button.hub-picker-team.is-current { border-color: var(--hub-mine); background: rgba(95, 180, 255, 0.18); box-shadow: inset 4px 0 0 var(--hub-mine); }
+.hub-modal button.hub-picker-skip { color: #bfe0ff; font-size: 1em; letter-spacing: 0; }
+.hub-change-team { font-size: 0.85em; color: #c4cacf; margin-top: -0.3em; }
+.hub-change-team .hub-link, .hub-pick-hint .hub-link { font-size: 1em; color: #bfe0ff; }
+.hub-pick-hint { margin-bottom: 1em; }
