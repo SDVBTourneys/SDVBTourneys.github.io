@@ -30,6 +30,7 @@
     view: 'home',
     entry: null,
     picker: null,
+    bracketStart: {},
     askTeam: false,
     unlock: { code: '', busy: false, message: '', bad: false },
     notices: [],
@@ -569,23 +570,116 @@
     }
     html += champions();
     ['winners', 'losers'].forEach(function (kind) {
-      var w = kind === 'winners';
-      html += '<section class="hub-bracket ' + (w ? 'is-w' : 'is-l') + '"><h3 class="hub-bracket-title">' +
-        (w ? 'Winners bracket' : 'Losers bracket') + '</h3>';
-      var games = D.bracketGames[kind];
-      ROUND_TITLES[kind].forEach(function (title, i) {
-        var round = games.filter(function (g) { return g.round === i + 1; });
-        if (!round.length) return;
-        html += '<div class="hub-round"><h4>' + title + '</h4><div class="hub-games">';
-        round.forEach(function (g) {
-          var row = D.bracketRow[g.id];
-          if (row) html += gameRow(row, gameShort(g.id));
-        });
-        html += '</div></div>';
-      });
-      html += '</section>';
+      html += bracketTree(kind);
     });
     return html;
+  }
+
+  // ------------------------------------------------------------ bracket tree
+  //
+  // Each bracket is drawn as columns of rounds, joined by lines. Games are
+  // ordered by walking back from the final, so every game sits beside the
+  // game its winner moves on to. On a computer every round shows; on a phone
+  // two rounds show at a time, with arrows to step through them.
+
+  // Columns of template games, in tree order, each game grouped with the
+  // sibling that feeds the same next game.
+  function treeColumns(kind) {
+    var tpl = L.bracketTemplate(kind);
+    var byId = {};
+    var rounds = 0;
+    tpl.forEach(function (g) { byId[g.id] = g; rounds = Math.max(rounds, g.round); });
+    var cols = [];
+    for (var r = 0; r < rounds; r++) cols.push([]);
+    var visit = function (g, parent) {
+      [g.a, g.b].forEach(function (side) { if (side.winnerOf) visit(byId[side.winnerOf], g.id); });
+      cols[g.round - 1].push({ game: g, parent: parent });
+    };
+    tpl.filter(function (g) { return g.round === rounds; }).forEach(function (g) { visit(g, null); });
+    // Group consecutive games that feed the same next game.
+    return cols.map(function (col) {
+      var groups = [];
+      col.forEach(function (x) {
+        var last = groups[groups.length - 1];
+        if (last && x.parent && last.parent === x.parent) last.games.push(x.game);
+        else groups.push({ parent: x.parent, games: [x.game] });
+      });
+      return groups.map(function (gr) { return gr.games; });
+    });
+  }
+
+  // Phone view: the first of the two rounds shown. Starts on the earliest
+  // round that still has games to play.
+  function bracketStart(kind, cols) {
+    var max = Math.max(0, cols.length - 2);
+    if (state.bracketStart[kind] !== undefined) return Math.min(state.bracketStart[kind], max);
+    var games = D.bracketGames[kind] || [];
+    for (var r = 0; r < cols.length; r++) {
+      var open = games.some(function (g) { return g.round === r + 1 && g.status !== 'final'; });
+      if (open) return Math.min(r, max);
+    }
+    return max;
+  }
+
+  function treeSide(team, side, score, won) {
+    var name;
+    if (team) name = esc(teamName(team));
+    else if (side.seed) name = '<span class="hub-slot">Seed ' + side.seed + '</span>';
+    else name = '<span class="hub-slot">TBD</span>';
+    return '<div class="hub-tree-team' + (won ? ' is-win' : '') + '"><span class="hub-name">' + name + '</span>' +
+      '<span class="hub-score">' + (score === null || score === undefined ? '' : score) + '</span></div>';
+  }
+
+  function treeCard(tplGame) {
+    var g = null;
+    (D.bracketGames[tplGame.id.charAt(0) === 'W' ? 'winners' : 'losers'] || []).forEach(function (x) { if (x.id === tplGame.id) g = x; });
+    var row = D.bracketRow[tplGame.id];
+    if (!g) return '<div class="hub-tree-card"></div>';
+    var scored = g.scoreA !== null && g.scoreA !== undefined;
+    var mine = state.myTeam && (g.teamA === state.myTeam || g.teamB === state.myTeam);
+    var gv = row && gameView(row);
+    var can = gv && g.teamA && g.teamB && !entryBlock(gv);
+    var mark = '';
+    if (can) mark = scored ? '<span class="hub-tree-mark fa fa-pen" aria-hidden="true"></span>' : '<span class="hub-tree-mark is-score">Score</span>';
+    var attrs = can
+      ? ' data-act="open" data-id="' + esc(row.id) + '" role="button" tabindex="0" aria-label="' + (scored ? 'Edit score: ' : 'Enter score: ') + esc(gameTitle(g.id)) + '"'
+      : '';
+    return '<div class="hub-tree-card' + (mine ? ' is-mine' : '') + (can ? ' is-open' : '') + (row && row.pending ? ' is-pending' : '') + '"' + attrs + '>' +
+      '<div class="hub-tree-head"><span>' + esc(gameShort(g.id)) + '</span>' + mark + '</div>' +
+      treeSide(g.teamA, tplGame.a, g.scoreA, scored && g.scoreA > g.scoreB) +
+      treeSide(g.teamB, tplGame.b, g.scoreB, scored && g.scoreB > g.scoreA) +
+      '</div>';
+  }
+
+  function bracketTree(kind) {
+    var w = kind === 'winners';
+    var cols = treeColumns(kind);
+    var titles = ROUND_TITLES[kind];
+    var start = bracketStart(kind, cols);
+    var last = Math.max(0, cols.length - 2);
+    var html = '<section class="hub-bracket ' + (w ? 'is-w' : 'is-l') + '"><h3 class="hub-bracket-title">' +
+      (w ? 'Winners bracket' : 'Losers bracket') + '</h3>';
+    // Phone-only stepper
+    html += '<div class="hub-tree-nav">' +
+      '<button type="button" class="hub-tree-step" data-act="bracket-step" data-kind="' + kind + '" data-dir="-1"' + (start <= 0 ? ' disabled' : '') + ' aria-label="Earlier rounds">‹</button>' +
+      '<span class="hub-tree-nav-title">' + esc(titles[start]) + (cols[start + 1] ? ' · ' + esc(titles[start + 1]) : '') + '</span>' +
+      '<button type="button" class="hub-tree-step" data-act="bracket-step" data-kind="' + kind + '" data-dir="1"' + (start >= last ? ' disabled' : '') + ' aria-label="Later rounds">›</button>' +
+      '</div>';
+    html += '<div class="hub-tree">';
+    cols.forEach(function (col, c) {
+      var shown = c === start || c === start + 1;
+      // is-first / is-second: the two rounds shown on a phone. is-end: the final.
+      html += '<div class="hub-tree-col' + (shown ? ' is-shown' : '') + (c === start ? ' is-first' : '') + (c === start + 1 ? ' is-second' : '') +
+        (c === cols.length - 1 ? ' is-end' : '') +
+        '"><div class="hub-tree-title">' + esc(titles[c]) + '</div><div class="hub-tree-games">';
+      col.forEach(function (group) {
+        html += '<div class="hub-tree-group' + (group.length > 1 ? ' is-pair' : '') + '">';
+        group.forEach(function (g) { html += '<div class="hub-tree-slot">' + treeCard(g) + '</div>'; });
+        html += '</div>';
+      });
+      html += '</div></div>';
+    });
+    return html + '</div></section>';
   }
 
   function gameShort(id) {
@@ -928,6 +1022,11 @@
       saveEntry();
     } else if (act === 'unlock') {
       unlock();
+    } else if (act === 'bracket-step') {
+      var kind = btn.getAttribute('data-kind');
+      var cols = treeColumns(kind);
+      state.bracketStart[kind] = Math.max(0, Math.min(cols.length - 2, bracketStart(kind, cols) + parseInt(btn.getAttribute('data-dir'), 10)));
+      render();
     } else if (act === 'picker-open') {
       openPicker(false);
     } else if (act === 'picker-close') {
@@ -959,6 +1058,11 @@
   }
 
   function onKeydown(ev) {
+    if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.classList && ev.target.classList.contains('hub-tree-card') && ev.target.getAttribute('data-act') === 'open') {
+      ev.preventDefault();
+      openEntry(ev.target.getAttribute('data-id'));
+      return;
+    }
     if (ev.key !== 'Enter') return;
     if (ev.target.id === 'hub-unlock-code') { ev.preventDefault(); unlock(); return; }
     if (state.entry && /^hub-(sa|sb|code)$/.test(ev.target.id)) {
