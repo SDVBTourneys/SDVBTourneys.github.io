@@ -245,7 +245,7 @@
         if (r.match) mergeMatch(r.match);
         return { status: 'ok' };
       }
-      var msg = (r && r.message) || 'The score was not accepted.';
+      var msg = (r && r.error === 'no_event_code') ? NO_CODE_MSG : ((r && r.message) || 'The score was not accepted.');
       if (r && r.error === 'bad_code') { lsDel(KEYS.code); state.unlock.message = ''; }
       return { status: 'rejected', message: msg, code: r && r.error };
     }, function (err) {
@@ -919,6 +919,8 @@
    * code comes back as 'bad_code' and a right one fails later, on the score.
    * Nothing is ever written. Wrong codes count toward the same throttle.
    */
+  var NO_CODE_MSG = 'Score entry isn\'t set up yet: the host hasn\'t set an event code for this tournament. Let the host know.';
+
   function checkCode(code) {
     var m = state.matches[0];
     if (!m) return Promise.resolve({ ok: true });
@@ -927,7 +929,8 @@
       body: { p_match_id: m.id, p_score_a: -1, p_score_b: -1, p_event_code: code, p_forfeit: false, p_entered_by: null }
     }).then(function (r) {
       var err = r && r.error;
-      if (err === 'bad_code' || err === 'too_many_attempts' || err === 'no_event_code') return { ok: false, message: r.message };
+      if (err === 'no_event_code') return { ok: false, message: NO_CODE_MSG };
+      if (err === 'bad_code' || err === 'too_many_attempts') return { ok: false, message: r.message };
       return { ok: true };
     }, function () {
       return { ok: false, message: 'Cannot reach the server. Try again in a moment.' };
