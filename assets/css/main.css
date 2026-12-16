@@ -1755,3 +1755,24 @@ input, select, textarea {
 .tournament-upcoming a {
     text-decoration: none;
 }
+
+/* Plain text way into the Tournament Hub, under the welcome message */
+#header .content p.home-hub-link {
+	margin: 1.25rem 0 0;
+}
+#header .content p.home-hub-link a {
+	border-bottom: 1px solid rgba(255, 255, 255, 0.6);
+	padding-bottom: 0.15rem;
+	font-weight: 600;
+}
+#header .content p.home-hub-link a:hover {
+	border-bottom-color: #ffffff;
+}
+.home-hub-arrow {
+	display: inline-block;
+	margin-left: 0.2rem;
+	transition: transform 0.2s ease;
+}
+#header .content p.home-hub-link a:hover .home-hub-arrow {
+	transform: translateX(0.3rem);
+}
