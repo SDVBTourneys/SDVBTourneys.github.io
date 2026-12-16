@@ -720,7 +720,16 @@
       svg.setAttribute('height', box.height);
       var cols = Array.prototype.filter.call(tree.querySelectorAll('.hub-tree-col'), function (c) { return c.offsetParent !== null; });
       var out = '';
-      var at = function (el) { var r = el.getBoundingClientRect(); return { l: r.left - box.left + tree.scrollLeft, r: r.right - box.left + tree.scrollLeft, y: r.top - box.top + r.height / 2 }; };
+      // Layout positions (offsetLeft/Top), not on-screen ones: while the
+      // columns slide in after a step they are moved by a transform, and the
+      // lines must be drawn where the boxes end up. The lines slide in with
+      // the same animation (see hub-theme.css).
+      var at = function (el) {
+        var x = 0, y = 0, n = el;
+        while (n && n !== tree) { x += n.offsetLeft; y += n.offsetTop; n = n.offsetParent; }
+        if (n !== tree) { x -= tree.offsetLeft; y -= tree.offsetTop; }
+        return { l: x, r: x + el.offsetWidth, y: y + el.offsetHeight / 2 };
+      };
       for (var i = 0; i + 1 < cols.length; i++) {
         if (+cols[i + 1].getAttribute('data-col') !== +cols[i].getAttribute('data-col') + 1) continue;
         Array.prototype.forEach.call(cols[i].querySelectorAll('.hub-sw-group:not(.is-result)'), function (src) {

@@ -410,3 +410,7 @@
 }
 .hub-sw-group.is-result .hub-sw-title { white-space: nowrap; }
 @media (min-width: 737px) { .hub-sw-group.is-result .hub-sw-title { letter-spacing: 0.12em; } }
+
+/* Stepping rounds on a phone: the lines slide in with the columns. */
+.hub-sw.is-step-next .hub-sw-lines { animation: hub-enter-next 0.3s cubic-bezier(0.2, 0.8, 0.3, 1); }
+.hub-sw.is-step-prev .hub-sw-lines { animation: hub-enter-prev 0.3s cubic-bezier(0.2, 0.8, 0.3, 1); }
