@@ -35,6 +35,7 @@
     anim: { view: 0, step: null, seg: null, chip: null },
     scoreSeen: null,
     bracketStart: {},
+    showAllLeft: {},
     askTeam: false,
     unlock: { code: '', busy: false, message: '', bad: false },
     notices: [],
@@ -609,6 +610,21 @@
       '<div class="hub-sl-line">' + side(m.team_a, winA) + '<span class="hub-sl-mid">' + mid + '</span>' + side(m.team_b, winB) + '</div></div>';
   }
 
+  // Which games left to play show before "Show more": the first three, plus
+  // the next game of any team not in those yet, so every team can find its
+  // name without a tap. (In schedule order any three games in a row hold all
+  // five teams; the extra check covers games scored out of order.) If that
+  // would hide just one game, show them all.
+  function leftToShow(open) {
+    var shown = open.slice(0, 3);
+    var seen = {};
+    shown.forEach(function (m) { seen[m.team_a] = true; seen[m.team_b] = true; });
+    open.slice(3).forEach(function (m) {
+      if (!seen[m.team_a] || !seen[m.team_b]) { shown.push(m); seen[m.team_a] = true; seen[m.team_b] = true; }
+    });
+    return open.length - shown.length <= 1 ? open.slice() : shown;
+  }
+
   function renderPool(p) {
     var ms = D.poolMatches[p];
     var court = (ms[0] && ms[0].court) || POOLS.indexOf(p) + 1;
@@ -627,9 +643,18 @@
     if (open.length) {
       html += '<h3 class="hub-h3-count">Still to play <span>' + open.length + ' left</span></h3>';
       if (why) html += '<p class="hub-muted hub-sl-why">' + esc(why) + '</p>';
+      var shown = leftToShow(open);
+      var all = !!state.showAllLeft[p];
+      var hidden = open.length - shown.length;
       html += '<div class="hub-sls">';
-      open.forEach(function (m, i) { html += poolLine(m, i === 0 ? 'Now' : i === 1 ? 'Next' : '', why); });
+      open.forEach(function (m, i) {
+        if (all || shown.indexOf(m) !== -1) html += poolLine(m, i === 0 ? 'Now' : i === 1 ? 'Next' : '', why);
+      });
       html += '</div>';
+      if (hidden > 0) {
+        html += '<button type="button" class="hub-more-btn" data-act="left-toggle" data-pool="' + p + '" aria-expanded="' + (all ? 'true' : 'false') + '">' +
+          (all ? 'Show fewer' : 'Show ' + hidden + ' more game' + (hidden === 1 ? '' : 's')) + '</button>';
+      }
     }
     var byTeam = resultsSort() === 'team';
     if (done.length) {
@@ -645,8 +670,9 @@
         html += '</div>';
       }
     }
-    var foot = byTeam && done.length ? 'Teams in standings order, each with its score first.' : 'Newest result first.';
-    return html + '<p class="hub-muted hub-sl-foot">' + foot + (why ? '' : ' Tap a game to enter or fix its score.') + '</p>';
+    var foot = !done.length ? '' : byTeam ? 'Teams in standings order, each with its score first.' : 'Newest result first.';
+    if (!why) foot += (foot ? ' ' : '') + (done.length ? 'Tap a game to enter or fix its score.' : 'Tap a game to enter its score.');
+    return html + (foot ? '<p class="hub-muted hub-sl-foot">' + foot + '</p>' : '');
   }
 
   // Results are shown in game order or grouped by team. The choice is kept
@@ -1611,6 +1637,10 @@
       closeEntry();
     } else if (act === 'save') {
       saveEntry();
+    } else if (act === 'left-toggle') {
+      var lp = btn.getAttribute('data-pool');
+      state.showAllLeft[lp] = !state.showAllLeft[lp];
+      render();
     } else if (act === 'results-sort') {
       lsSet(KEYS.sort, btn.getAttribute('data-sort') === 'team' ? 'team' : 'order');
       render();

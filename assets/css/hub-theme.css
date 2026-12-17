@@ -497,3 +497,15 @@
 .hub-tb-opp .hub-tag { margin: 0 0 0 0.5em; font-size: 0.6em; font-weight: 600; }
 .hub-tb-game.is-pending .hub-tb-score { color: var(--sys); }
 .hub-tb-game.is-fresh { animation: hub-fresh-sys 1.6s ease-out; }
+
+/* "Show 2 more games" under Still to play: a blue text control on its own
+   line, like the results switch. */
+.hub button.hub-more-btn {
+  display: block; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--line);
+  box-shadow: none; border-radius: 0; height: auto; min-height: 44px; padding: 0; line-height: 1;
+  font-size: 0.7em; font-weight: 600; letter-spacing: 0.2em; text-transform: uppercase; color: var(--sys) !important;
+}
+.hub button.hub-more-btn:hover { background: none; color: #fff !important; }
+.hub button.hub-more-btn:active { transform: none; }
+.hub button.hub-more-btn:focus-visible { outline: 2px solid var(--sys); outline-offset: 2px; }
+.hub-sls + .hub-more-btn { margin-top: -0.6em; margin-bottom: 0.6em; }
