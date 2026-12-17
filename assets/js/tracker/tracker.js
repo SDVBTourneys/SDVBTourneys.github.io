@@ -1034,7 +1034,7 @@
     if (team) name = esc(teamName(team));
     else if (side.seed) name = '<span class="hub-slot">Seed ' + side.seed + '</span>';
     else name = '<span class="hub-slot">TBD</span>';
-    return '<div class="hub-tree-team' + (won ? ' is-win' : '') + '"><span class="hub-name">' + name + '</span>' +
+    return '<div class="hub-tree-team' + (won ? ' is-win' : '') + (team && team === state.myTeam ? ' is-me' : '') + '"><span class="hub-name">' + name + '</span>' +
       '<span class="hub-score">' + (score === null || score === undefined ? '' : score) + '</span></div>';
   }
 
