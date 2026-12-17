@@ -137,6 +137,32 @@ test('an incomplete manual order does not settle a tie', () => {
   assert.equal(r.needsManual, true);
 });
 
+test('during pool play, ties are by record, not wins alone', () => {
+  // After three games: A beat E by 9, B beat C by 7, C beat D by 6.
+  // A and B are 1-0; C is 1-1 and must not count as tied with them.
+  const matches = [g('A', 'E', 21, 12), g('B', 'C', 21, 14), g('C', 'D', 21, 15)];
+  const r = L.poolStandings(TEAMS, matches);
+  assert.deepEqual(r.rows.map((x) => x.w + '-' + x.l), ['1-0', '1-0', '1-1', '0-1', '0-1']);
+  // C is alone at 1-1, so no tiebreak applies to it.
+  assert.equal(r.rows[2].teamId, 'C');
+  assert.equal(r.rows[2].tiebreak, null);
+});
+
+test('teams the rules cannot separate yet are listed by overall point difference', () => {
+  // Same games: A (+9) and B (+7) have not met, nor have D (-6) and E (-9).
+  // The other seven games have no score yet.
+  const matches = [g('A', 'E', 21, 12), g('B', 'C', 21, 14), g('C', 'D', 21, 15),
+    g('A', 'B', null, null), g('A', 'C', null, null), g('A', 'D', null, null), g('B', 'D', null, null),
+    g('B', 'E', null, null), g('C', 'E', null, null), g('D', 'E', null, null)];
+  const r = L.poolStandings(TEAMS, matches);
+  assert.deepEqual(ids(r.rows), ['A', 'B', 'C', 'D', 'E']);
+  assert.equal(r.rows[0].tiebreak, 'unresolved');
+  assert.equal(r.needsManual, false, 'nothing for the host to decide while games are left');
+  // Listed order does not depend on the order the teams were entered in.
+  const r2 = L.poolStandings(['E', 'D', 'C', 'B', 'A'], matches);
+  assert.deepEqual(ids(r2.rows), ['A', 'B', 'C', 'D', 'E']);
+});
+
 test('standings are provisional until every game is entered', () => {
   const sched = L.generatePoolSchedule(TEAMS, 1).map((x) => ({ ...x, scoreA: null, scoreB: null }));
   sched[0].scoreA = 21; sched[0].scoreB = 10;

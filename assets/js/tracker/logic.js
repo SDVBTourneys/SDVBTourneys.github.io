@@ -82,12 +82,19 @@
    * opts.manualOrder: { teamId: number } used only to settle ties the rules
    *   cannot break (lower number ranks higher).
    *
-   * Tiebreakers, for teams tied on wins:
+   * Teams are grouped by record: more wins, then fewer losses. Once every
+   * game is in, each team has played the same number of games, so this is
+   * the same as grouping by wins; during pool play it keeps a 1-1 team from
+   * counting as tied with 1-0 teams.
+   *
+   * Tiebreakers, for teams with the same record:
    *   - two teams: head-to-head result
    *   - three or more: point differential counting only games among the tied
    *     teams. If that splits the group, the rules are applied again to any
    *     teams still tied (head-to-head for two, a new mini-table for three+).
-   *   - still tied: flagged for a manual decision by the host.
+   *   - still tied: flagged for a manual decision by the host. Until that
+   *     decision, such teams are listed by overall point differential (only
+   *     a display order: during pool play they may simply not have met yet).
    */
   function poolStandings(teamIds, matches, opts) {
     opts = opts || {};
@@ -129,7 +136,8 @@
         ids.slice().sort(function (p, q) { return manual[p] - manual[q]; })
           .forEach(function (id) { out.push({ teamId: id, tiebreak: 'manual' }); });
       } else {
-        ids.forEach(function (id) { out.push({ teamId: id, tiebreak: 'unresolved' }); });
+        ids.slice().sort(function (p, q) { return stats[q].diff - stats[p].diff; })
+          .forEach(function (id) { out.push({ teamId: id, tiebreak: 'unresolved' }); });
         unresolved.push(ids.slice());
       }
     }
@@ -175,9 +183,9 @@
       });
     }
 
-    // Group by wins (descending), then resolve each group.
-    var byWins = teamIds.slice().sort(function (p, q) { return stats[q].w - stats[p].w; });
-    groupConsecutive(byWins, function (id) { return stats[id].w; })
+    // Group by record (more wins, then fewer losses), then resolve each group.
+    var byRecord = teamIds.slice().sort(function (p, q) { return stats[q].w - stats[p].w || stats[p].l - stats[q].l; });
+    groupConsecutive(byRecord, function (id) { return stats[id].w + '-' + stats[id].l; })
       .forEach(function (grp) { resolve(grp, null); });
 
     var rows = out.map(function (r, i) {

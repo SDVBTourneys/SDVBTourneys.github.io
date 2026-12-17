@@ -509,3 +509,6 @@
 .hub button.hub-more-btn:active { transform: none; }
 .hub button.hub-more-btn:focus-visible { outline: 2px solid var(--sys); outline-offset: 2px; }
 .hub-sls + .hub-more-btn { margin-top: -0.6em; margin-bottom: 0.6em; }
+
+/* Tiebreak note: always on its own line under the team's name. */
+.hub-table .hub-team .hub-tag { display: block; width: max-content; max-width: 100%; margin: 0.3em 0 0; white-space: normal; }

@@ -333,12 +333,14 @@
 
   // ------------------------------------------------------------------ views
 
+  // How a tie was broken, shown under the team's name once the standings
+  // are final. Before that they are provisional, so no note.
   function tiebreakTag(row, complete) {
-    if (!row.tiebreak) return '';
-    if (row.tiebreak === 'unresolved') return complete ? '<span class="hub-tag is-warn">Tie: host to decide</span>' : '';
-    if (row.tiebreak === 'manual') return '<span class="hub-tag">Host decision</span>';
-    if (row.tiebreak === 'head-to-head') return '<span class="hub-tag">Head-to-head</span>';
-    return '<span class="hub-tag">Tied-team point diff</span>';
+    if (!row.tiebreak || !complete) return '';
+    if (row.tiebreak === 'unresolved') return '<span class="hub-tag is-warn">Tie: host to decide</span>';
+    if (row.tiebreak === 'manual') return '<span class="hub-tag">Tiebreak: host decision</span>';
+    if (row.tiebreak === 'head-to-head') return '<span class="hub-tag">Tiebreak: head-to-head</span>';
+    return '<span class="hub-tag">Tiebreak: points vs. tied teams</span>';
   }
 
   // Typographic dash and minus sign for records and point differences.
