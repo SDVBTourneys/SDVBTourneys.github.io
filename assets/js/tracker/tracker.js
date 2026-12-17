@@ -640,6 +640,15 @@
     return html + '</div>';
   }
 
+  // "Jim & Pam vs Jack & Rose" for a Now / Next line. Only your own team's
+  // name is orange, never the opponent's.
+  function courtTeams(m) {
+    var name = function (id) {
+      return '<span class="hub-court-name' + (state.myTeam && id === state.myTeam ? ' is-me' : '') + '">' + esc(teamName(id)) + '</span>';
+    };
+    return name(m.team_a) + ' <span class="hub-muted">vs</span> ' + name(m.team_b);
+  }
+
   // What is happening on a pool's court: the first two unscored games, in
   // schedule order. Courts play their games in order, so the first unscored
   // game is the one on court now.
@@ -652,7 +661,7 @@
       var mine = state.myTeam && (m.team_a === state.myTeam || m.team_b === state.myTeam);
       return '<div class="hub-court-row' + (mine ? ' is-mine' : '') + '"><span class="hub-court-label">' + label + '</span>' +
         '<span class="hub-court-no">#' + m.game_number + '</span>' +
-        '<span class="hub-court-teams">' + esc(teamName(m.team_a)) + ' <span class="hub-muted">vs</span> ' + esc(teamName(m.team_b)) + '</span></div>';
+        '<span class="hub-court-teams">' + courtTeams(m) + '</span></div>';
     };
     return '<div class="hub-court">' + line('Now', open[0]) + (open[1] ? line('Next', open[1]) : '') + '</div>';
   }
@@ -1041,7 +1050,7 @@
       var mine = state.myTeam && (m.team_a === state.myTeam || m.team_b === state.myTeam);
       return '<div class="hub-court-row' + (mine ? ' is-mine' : '') + '"><span class="hub-court-label">' + label + '</span>' +
         '<span class="hub-court-no">#' + m.game_number + '</span>' +
-        '<span class="hub-court-teams">' + esc(teamName(m.team_a)) + ' <span class="hub-muted">vs</span> ' + esc(teamName(m.team_b)) + '</span></div>';
+        '<span class="hub-court-teams">' + courtTeams(m) + '</span></div>';
     };
     var now = {};
     html += '<div class="hub-court is-all-now">';

@@ -119,7 +119,8 @@
 .hub-court-row:first-child .hub-court-label { color: var(--acc); }
 .hub-court-no { color: inherit; font-weight: 400; }
 .hub-court-teams { font-weight: 400; }
-.hub-court-row.is-mine .hub-court-teams { color: var(--acc); font-weight: 600; }
+.hub-court-row.is-mine .hub-court-teams { color: inherit; font-weight: 400; }
+.hub-court-name.is-me { color: var(--acc); font-weight: 600; }
 
 /* "Games & scores" on each pool reads as a link, not a button */
 .hub .hub-panel > button.hub-btn[data-act="tab"] {
@@ -566,8 +567,10 @@ html.hub-modal-open .hub-toast { visibility: hidden; }
 .hub-sl-score.is-mine { border-color: var(--acc); color: var(--acc); }
 .hub-tree-mark.is-score {
   border: 1px solid var(--sys); border-radius: 4px; padding: 0.3em 0.6em; line-height: 1;
-  font-size: 0.85em; letter-spacing: 0.15em; text-transform: uppercase;
+  font-size: max(11px, 0.85em); letter-spacing: 0.15em; text-transform: uppercase;
 }
+/* The Score mark stays readable: never under 11px. */
+.hub-sl-score { font-size: max(11px, 0.6em); }
 .hub-tree-card.is-mine .hub-tree-mark.is-score { border-color: var(--acc); color: var(--acc); }
 /* My team lists only your games, so its Score buttons are orange too. */
 .hub-games button.hub-btn-score { border-color: var(--acc); color: var(--acc) !important; }
