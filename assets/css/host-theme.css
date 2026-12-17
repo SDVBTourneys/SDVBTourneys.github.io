@@ -1,0 +1,188 @@
+/* =====================================================================
+   Host page theme (admin.html only). Same rules as the hub's theme:
+   line art (thin rules and underlines, no cards or pills), blue for the
+   app's own actions and status, bold for winners, 44px tap targets.
+   Everything is scoped to #admin so it beats tracker.css and main.css.
+   ===================================================================== */
+#admin {
+  --acc: #f2a65e;
+  --sys: #6f9cff;
+  --bad: #ff9b8f;
+  --line: rgba(255, 255, 255, 0.14);
+  --line-strong: rgba(255, 255, 255, 0.4);
+  --mute: rgba(255, 255, 255, 0.58);
+}
+
+/* A plain dark page: no beach photo behind the controls */
+body.is-host #bg { display: none; }
+body.is-host { background: #16191c; }
+body.is-host #admin { background: none; box-shadow: none; }
+
+/* Same text size as the hub */
+#admin-root.hub { font-size: 0.88rem; line-height: 1.45; }
+@media (max-width: 736px) { #admin-root.hub { font-size: 1.03rem; } }
+#admin input, #admin select { font-size: 1em; }
+
+#admin .hub-muted, #admin small { color: var(--mute); }
+#admin p { margin-bottom: 0.9em; }
+
+/* ---- Buttons. Default: a blue text action. */
+#admin button {
+  min-height: 44px; height: auto; padding: 0 0.15em; margin: 0;
+  border: 0; border-radius: 0; background: none; box-shadow: none;
+  font-family: inherit; font-size: 0.95em; font-weight: 600; letter-spacing: 0.02em; text-transform: none; line-height: 1.2;
+  color: var(--sys) !important; cursor: pointer;
+}
+#admin button:hover { background: none; text-decoration: underline; text-underline-offset: 0.25em; }
+#admin button:disabled { opacity: 0.45; text-decoration: none; }
+#admin button:focus-visible { outline: 2px solid var(--sys); outline-offset: 2px; }
+
+/* Main actions: the hub's outlined button */
+#admin button.hub-primary,
+#admin button[data-act="finalize"],
+#admin button[data-act="set-code"],
+#admin button[data-act="qr-make"],
+#admin button[data-act="new-tournament"],
+#admin button[data-act="team-add"],
+#admin button[data-act="make-current"] {
+  padding: 0 1.4em; border: 1px solid #fff; border-radius: 4px;
+  font-size: 0.75em; letter-spacing: 0.2em; text-transform: uppercase; color: #fff !important;
+}
+#admin button.hub-primary:hover,
+#admin button[data-act="finalize"]:hover, #admin button[data-act="set-code"]:hover,
+#admin button[data-act="qr-make"]:hover, #admin button[data-act="new-tournament"]:hover,
+#admin button[data-act="team-add"]:hover, #admin button[data-act="make-current"]:hover {
+  background: rgba(255, 255, 255, 0.08); text-decoration: none;
+}
+
+/* Actions that remove things */
+#admin button[data-act$="-delete"],
+#admin button[data-act="reopen"],
+#admin button[data-act="game-clear"] { color: var(--bad) !important; }
+#admin .hub-notice.is-error button.hub-primary { border-color: var(--bad); color: var(--bad) !important; }
+#admin button[data-act="confirm-cancel"],
+#admin button[data-act="game-cancel"] { color: var(--mute) !important; }
+
+/* ---- Top line: who's signed in, then the tournament picker */
+#admin .hub-bar { display: block; margin: 0 0 0.4em; }
+#admin .hub-chip {
+  display: flex; flex-wrap: wrap; align-items: center; column-gap: 1em;
+  padding: 0; border: 0; border-radius: 0; background: none;
+  font-size: 0.85em; font-weight: 400; color: var(--mute);
+}
+#admin .hub-chip button { all: unset; display: inline-flex; align-items: center; min-height: 44px; cursor: pointer; font-weight: 600; color: var(--sys); }
+#admin .hub-chip button:hover { text-decoration: underline; }
+#admin .hub-chip button:focus-visible { outline: 2px solid var(--sys); outline-offset: 2px; }
+
+/* ---- Form fields: an underline, no box */
+#admin input[type="text"], #admin input[type="password"], #admin select {
+  height: 44px; padding: 0; border: 0; border-bottom: 1px solid var(--line-strong); border-radius: 0;
+  background-color: transparent; box-shadow: none; color: #fff;
+}
+#admin select { padding-right: 2em; background-position: calc(100% - 0.2em) center; }
+#admin select option { background: #1b1f22; color: #fff; }
+#admin input[type="text"]:focus, #admin input[type="password"]:focus, #admin select:focus {
+  border-bottom-color: var(--sys); box-shadow: inset 0 -1px 0 var(--sys);
+}
+#admin input::placeholder { color: rgba(255, 255, 255, 0.4); }
+#admin label { margin: 0 0 1em; font-size: 0.75em; font-weight: 600; letter-spacing: 0.2em; color: var(--mute); }
+#admin label input, #admin label select { margin-top: 0.1em; font-size: 1.333em; letter-spacing: 0; font-weight: 300; }
+#admin .hub-select { width: 100%; }
+#admin #adm-tournament { max-width: none !important; margin-bottom: 0.6em; font-weight: 600; }
+
+/* ---- Tabs: words with a blue underline under the open one */
+#admin .hub-tabs {
+  display: flex; flex-wrap: nowrap; gap: 1.4em; margin: 0 0 1.6em;
+  border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none;
+}
+#admin .hub-tabs::-webkit-scrollbar { display: none; }
+/* When tabs run off the right edge, fade them out there as a hint to swipe */
+#admin .hub-tabs.is-cut { -webkit-mask-image: linear-gradient(to right, #000 85%, transparent); mask-image: linear-gradient(to right, #000 85%, transparent); }
+#admin .hub-tabs button.hub-tab {
+  flex: none; padding: 0; white-space: nowrap; color: var(--mute) !important;
+  border: 0 !important; background: none !important;
+}
+#admin .hub-tabs button.hub-tab:hover { color: #fff !important; text-decoration: none; }
+#admin .hub-tabs button.hub-tab.is-active { color: #fff !important; box-shadow: inset 0 -2px 0 var(--sys); }
+/* The pool or round picker inside Games sits a step down */
+#admin .hub-tabs ~ .hub-tabs { margin-top: -0.6em; }
+
+/* ---- Panels: a heading with a rule, no box */
+#admin .hub-panel { padding: 0; margin: 0 0 2.6em; border: 0; border-radius: 0; background: none; }
+#admin .hub-panel h3 {
+  margin: 0 0 1em; padding: 0 0 0.6em; border-bottom: 1px solid #fff;
+  font-size: 0.8em; font-weight: 600; letter-spacing: 0.22em;
+}
+
+/* ---- Notices: a blue rule on the left (red for errors and confirmations) */
+#admin .hub-notice {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.2em 1em;
+  margin: 0 0 1.2em; padding: 0.2em 0 0.2em 0.9em;
+  border: 0; border-left: 1px solid var(--sys); border-radius: 0; background: none;
+}
+#admin .hub-notice.is-error { border-left-color: var(--bad); }
+#admin .hub-notice > span:last-child { display: flex; gap: 1em; align-items: center; }
+#admin .hub-warn { padding-left: 0.9em; border-left: 1px solid var(--sys); color: #fff; }
+#admin .hub-ok { color: var(--mute); }
+#admin .hub-ok::before { content: "\2713"; margin-right: 0.45em; color: var(--sys); }
+
+/* ---- Switches: blue when on */
+#admin button.hub-toggle { min-height: 44px; color: #fff !important; font-weight: 400; letter-spacing: 0; }
+#admin button.hub-toggle:hover { text-decoration: none; }
+#admin .hub-toggles { gap: 0; margin: 0 0 1em; }
+#admin .hub-toggle-track { background: rgba(255, 255, 255, 0.12); border-color: var(--line-strong); }
+#admin .hub-toggle[aria-checked="true"] .hub-toggle-track { background: var(--sys); border-color: var(--sys); }
+
+/* ---- Game and team rows: separated by thin rules */
+#admin .hub-game { margin: 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; }
+#admin .hub-game-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 1.2em;
+  padding: 0.55em 0;
+}
+#admin .hub-game-no { grid-column: 1 / -1; min-width: 0; font-size: 0.75em; font-weight: 600; letter-spacing: 0.08em; color: var(--mute); }
+#admin .hub-game-teams div { display: flex; justify-content: space-between; gap: 0.8em; color: var(--mute); line-height: 1.5; }
+#admin .hub-game-teams .is-win { color: #fff; font-weight: 600; }
+#admin .hub-game-teams .hub-score { font-variant-numeric: tabular-nums; }
+#admin .hub-game-act { width: auto; text-align: right; }
+#admin .hub-why { font-size: 0.8em; color: var(--mute); }
+#admin .hub-tag {
+  margin: 0.15em 0.6em 0 0; padding: 0; border-radius: 0; background: none;
+  font-size: 0.7em; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: var(--mute);
+}
+
+/* Teams: the name on its own line, then pool, slot, Save and Delete */
+#admin .hub-game[data-team] .hub-game-row { grid-template-columns: minmax(0, 1fr) auto; row-gap: 0.2em; }
+#admin .hub-game[data-team] .hub-game-teams { display: contents; }
+#admin .hub-game[data-team] .tm-name { grid-column: 1 / -1; font-weight: 600; }
+#admin .hub-game[data-team] .hub-game-teams > div { display: flex; gap: 0.8em; color: #fff; }
+#admin .hub-game[data-team] .hub-game-teams > div select { flex: 1; min-width: 0; }
+#admin .hub-game[data-team] .hub-game-act { display: flex; gap: 1em; }
+
+/* Score editing, opened under a game */
+#admin .hub-entry { margin: 0 0 0.6em; padding: 0.2em 0 0.4em; border: 0; border-radius: 0; background: none; }
+#admin .hub-entry-scores { display: flex; gap: 1.2em; margin-bottom: 0.4em; }
+#admin .hub-entry-scores label { flex: 1; min-width: 0; margin: 0; letter-spacing: 0.08em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#admin .hub-entry input[type="text"] { height: 2em; font-size: 1.8em; font-weight: 600; text-align: left; background: transparent; }
+#admin .hub-entry input.hub-name { height: 44px; margin-bottom: 0.6em; font-size: 1em; font-weight: 300; background: transparent; }
+#admin .hub-entry-actions { gap: 1.4em; }
+#admin .hub-entry-msg.is-bad { color: var(--bad); }
+#admin .hub-entry-msg.is-good { color: var(--sys); }
+
+/* Tie decisions: team name, then its place number */
+#admin .hub-panel[data-scope] .hub-entry-scores { align-items: center; margin: 0; border-bottom: 1px solid var(--line); }
+#admin .hub-panel[data-scope] .hub-entry-scores label { margin: 0; font-size: 1em; font-weight: 400; letter-spacing: 0; color: #fff; }
+#admin .hub-panel[data-scope] .tie-order { border-bottom: 0; text-align: center; font-weight: 600; }
+#admin .hub-panel[data-scope] button[data-act="tie-save"] { margin-top: 1.2em; }
+
+/* ---- Activity log */
+#admin .hub-table { font-size: 0.9em; }
+#admin .hub-table thead { border-bottom: 1px solid #fff; }
+#admin .hub-table th { font-size: 0.75em; font-weight: 600; letter-spacing: 0.14em; color: var(--mute); }
+#admin .hub-table tbody tr { border-bottom: 1px solid var(--line); }
+#admin .hub-table td { vertical-align: top; }
+
+/* ---- QR code keeps its white square so phones can scan it */
+#admin .hub-qr { border-radius: 0; }
+
+/* ---- Testing-only box: dashed rule on the left */
+#admin .hub-test { margin-top: 1em; padding: 0.2em 0 0.2em 0.9em; border: 0; border-left: 1px dashed var(--line-strong); border-radius: 0; background: none; }
