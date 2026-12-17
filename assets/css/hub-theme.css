@@ -424,3 +424,36 @@
 .hub-up-next { margin-top: -0.4em; padding-top: 0.6em; border-top: 1px solid var(--line); }
 .hub-up-next-title { font-size: 0.75em; font-weight: 600; letter-spacing: 0.2em; text-transform: uppercase; color: var(--mute); margin-bottom: 0.15em; }
 .hub-up-next .hub-court-row { color: var(--mute); line-height: 1.6; font-size: 0.95em; }
+
+/* Pool games as scorelines: team, score, team on one line. The score sits
+   between the names; the winner is bold, the loser dimmed. Your team's
+   name is orange. Games left to play come first, then results. */
+.hub h3.hub-h3-count { display: flex; justify-content: space-between; align-items: baseline; gap: 1em; margin-top: 1.8em; }
+.hub h3.hub-h3-count span { color: var(--mute); font-weight: 400; letter-spacing: 0.12em; font-size: 0.85em; }
+.hub-sls { margin: 0 0 0.6em; }
+.hub-sl { position: relative; padding: 0.35em 0 0.6em; border-bottom: 1px solid var(--line); }
+.hub-sl.is-open { cursor: pointer; }
+@media (hover: hover) { .hub-sl.is-open:hover { background: rgba(255, 255, 255, 0.03); } }
+.hub-sl:focus-visible { outline: 2px solid var(--sys); outline-offset: 2px; }
+.hub-sl-no { font-size: 0.68em; color: var(--mute); letter-spacing: 0.05em; line-height: 1.4; }
+.hub-sl-no .hub-tag { margin: 0 0 0 0.6em; font-size: 0.95em; }
+.hub-sl-tag { color: var(--sys); font-weight: 600; letter-spacing: 0.2em; text-transform: uppercase; }
+.hub-sl-line { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; line-height: 1.25; }
+.hub-sl-team { overflow-wrap: anywhere; }
+.hub-sl-team:first-child { text-align: right; padding-right: 0.7em; }
+.hub-sl-team:last-child { padding-left: 0.7em; }
+.hub-sl-team.is-win { font-weight: 600; }
+.hub-sl-team.is-lose { color: var(--mute); }
+.hub-sl-team.is-me { color: var(--acc); }
+.hub-sl-mid { min-width: 4.2em; text-align: center; white-space: nowrap; font-size: 1.1em; font-variant-numeric: tabular-nums; }
+.hub-sl-mid .is-win { font-weight: 600; }
+.hub-sl-mid .is-lose { color: var(--mute); }
+.hub-sl-dash { color: var(--mute); margin: 0 0.15em; }
+.hub-sl-vs { color: var(--mute); font-size: 0.85em; }
+.hub-sl-score {
+  display: inline-block; border: 1px solid var(--sys); color: var(--sys); border-radius: 4px;
+  font-size: 0.6em; font-weight: 600; letter-spacing: 0.15em; text-transform: uppercase; padding: 0.45em 0.7em; vertical-align: middle;
+}
+.hub-sl.is-pending .hub-sl-mid { color: var(--sys); }
+.hub-sl.is-fresh { animation: hub-fresh-sys 1.6s ease-out; }
+.hub-sl-why, .hub-sl-foot { font-size: 0.85em; }
