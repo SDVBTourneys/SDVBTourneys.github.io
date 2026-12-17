@@ -638,9 +638,9 @@
     if (!ms.length) return html + '<h3>Games</h3><p class="hub-muted">The schedule has not been set up yet.</p>';
 
     // Games left to play, in schedule order (the court plays them in order,
-    // so the first is on court now), then results, newest first.
+    // so the first is on court now), then results in game order.
     var open = ms.filter(function (m) { return !hasScore(m); });
-    var done = ms.filter(function (m) { return hasScore(m); }).reverse();
+    var done = ms.filter(function (m) { return hasScore(m); });
     var why = entryBlock(gameView(ms[0]));
     if (open.length) {
       html += '<h3 class="hub-h3-count">Still to play <span>' + open.length + ' left</span></h3>';
@@ -672,7 +672,7 @@
         html += '</div>';
       }
     }
-    var foot = !done.length ? '' : byTeam ? 'Teams in standings order, each with its score first.' : 'Newest result first.';
+    var foot = !done.length ? '' : byTeam ? 'Teams in standings order, each with its score first.' : 'Results in game order.';
     if (!why) foot += (foot ? ' ' : '') + (done.length ? 'Tap a game to enter or fix its score.' : 'Tap a game to enter its score.');
     return html + (foot ? '<p class="hub-muted hub-sl-foot">' + foot + '</p>' : '');
   }
