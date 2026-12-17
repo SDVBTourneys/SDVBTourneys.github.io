@@ -1581,7 +1581,27 @@
     showTabbar(on);
     document.documentElement.classList.toggle('hub-tabbar-chips', inPool);
     if (on) tabbar.innerHTML = (inPool ? chipsHtml(true) : '') + segHtml(false);
+    // A new page starts with the pool row showing; refreshes keep its state.
+    if (on && tuck.view !== state.view) { tuck.view = state.view; tuck.y = window.pageYOffset || 0; setTucked(false); }
   }
+
+  // The pool row tucks into the bar while you scroll down the page and comes
+  // back as soon as you scroll up, or at the top or bottom of the page.
+  var tuck = { view: null, y: 0, on: false };
+  function setTucked(on) {
+    tuck.on = on;
+    if (tabbar) tabbar.classList.toggle('is-tucked', on);
+  }
+  window.addEventListener('scroll', function () {
+    if (!tabbar || tabbar.hidden || !document.documentElement.classList.contains('hub-tabbar-chips')) return;
+    var y = window.pageYOffset || 0;
+    var dy = y - tuck.y;
+    var atEdge = y < 80 || y + window.innerHeight >= document.documentElement.scrollHeight - 8;
+    if (atEdge) { tuck.y = y; if (tuck.on) setTucked(false); return; }
+    if (Math.abs(dy) < 12) return; // ignore small jitters
+    tuck.y = y;
+    if ((dy > 0) !== tuck.on) setTucked(dy > 0);
+  }, { passive: true });
 
   if (phoneMq.addEventListener) phoneMq.addEventListener('change', function () { if (state.open) render(); });
   else if (phoneMq.addListener) phoneMq.addListener(function () { if (state.open) render(); });

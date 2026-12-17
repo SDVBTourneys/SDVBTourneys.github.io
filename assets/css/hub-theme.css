@@ -250,10 +250,20 @@
 }
 .hub-tabbar button.hub-seg-item.is-active { color: #fff !important; }
 
-/* Phone pool picker: a slim outlined row on top of the bar */
+/* Phone pool picker: a narrower row on top of the bar, drawn as one shape
+   with it (a tab on a folder), so it reads as the Pools submenu. Its
+   background covers the bar's top edge under it, so there is no seam. */
+.hub-tabbar .hub-seg { position: relative; z-index: 1; }
 .hub-tabbar .hub-chips.is-slim {
-  margin: 0 1.4rem -1px; padding: 0; border: 1px solid #fff; border-bottom: 0; border-radius: 4px 4px 0 0;
+  position: relative; z-index: 2;
+  margin: 0 1.4rem -1px; padding: 0 0 1px; border: 1px solid #fff; border-bottom: 0; border-radius: 4px 4px 0 0;
   background: #131519; -webkit-backdrop-filter: none; backdrop-filter: none; overflow: hidden;
+  transition: transform 0.25s ease, opacity 0.25s ease, z-index 0s linear 0.25s;
+}
+/* Scrolling down: the row slides down behind the bar; scrolling up brings it back. */
+.hub-tabbar.is-tucked .hub-chips.is-slim:not(:focus-within) {
+  z-index: 0; transform: translateY(100%); opacity: 0; pointer-events: none;
+  transition: transform 0.25s ease, opacity 0.25s ease, z-index 0s;
 }
 .hub-tabbar .hub-chips.is-slim.is-entering { animation-timing-function: ease-out; }
 .hub-tabbar .hub-chips.is-slim .hub-chip-thumb {
