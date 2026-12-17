@@ -91,10 +91,11 @@
     return id;
   }
 
-  // "W-QF-2" -> "Quarter-finals". Used where only the round matters.
+  // "W-QF-2" -> "Quarterfinals". Used where only the round matters; spelled
+  // like the bracket's round titles.
   function roundName(id) {
     var r = id.split('-')[1];
-    return { R1: 'Round 1', QF: 'Quarter-finals', SF: 'Semi-finals', F: 'Finals' }[r] || id;
+    return { R1: 'Round 1', QF: 'Quarterfinals', SF: 'Semifinals', F: 'Final' }[r] || id;
   }
 
   function slotLabel(side) {
@@ -550,7 +551,7 @@
     html += '<div class="hub-next-row"><div><div class="hub-next-opp">vs ' + esc(teamName(opp)) + '</div>' +
       (q.text ? '<div class="hub-next-when">' + esc(q.text) + '</div>' : '') +
       '<div class="hub-muted">' + esc(q.label) + '</div></div>' +
-      (why ? '' : '<button type="button" class="hub-btn hub-btn-score" data-act="open" data-id="' + esc(gv.id) + '">Enter score</button>') +
+      (why ? '' : '<button type="button" class="hub-btn hub-btn-score" data-act="open" data-id="' + esc(gv.id) + '" aria-label="Enter score: vs ' + esc(teamName(opp)) + '">Score</button>') +
       '</div></div>';
     return html;
   }
@@ -712,6 +713,7 @@
     var winA = scored && m.score_a > m.score_b;
     var winB = scored && m.score_b > m.score_a;
     var can = !why;
+    var mine = !!state.myTeam && (m.team_a === state.myTeam || m.team_b === state.myTeam);
     var side = function (id, win) {
       var cls = 'hub-sl-team' + (scored ? (win ? ' is-win' : ' is-lose') : '') + (state.myTeam && id === state.myTeam ? ' is-me' : '');
       return '<span class="' + cls + '">' + esc(teamName(id)) + '</span>';
@@ -720,8 +722,9 @@
     if (scored) {
       mid = '<span class="' + (winA ? 'is-win' : 'is-lose') + '">' + m.score_a + '</span><span class="hub-sl-dash">–</span>' +
         '<span class="' + (winB ? 'is-win' : 'is-lose') + '">' + m.score_b + '</span>';
-    } else if (can && tag === 'Now') {
-      mid = '<span class="hub-sl-score">Score</span>';
+    } else if (can && (tag === 'Now' || mine)) {
+      // One Score mark across the hub: orange on your game, blue on others.
+      mid = '<span class="hub-sl-score' + (mine ? ' is-mine' : '') + '">Score</span>';
     } else {
       mid = '<span class="hub-sl-vs">vs</span>';
     }
@@ -1294,6 +1297,7 @@
     });
     modal.addEventListener('input', onInput);
     modal.addEventListener('keydown', onKeydown);
+    modal.addEventListener('keydown', trapTab);
     // Leaving a score box with both filled in shows any error right away.
     modal.addEventListener('focusout', function (ev) {
       var e = state.entry;
@@ -1312,7 +1316,46 @@
     return modal;
   }
 
+  // Keyboard focus while a pop-up is open: Tab cycles inside it, and on close
+  // focus goes back to what opened it (or the same game, if the page was
+  // rebuilt meanwhile).
+  var opener = null;
+  function trapTab(ev) {
+    if (ev.key !== 'Tab' || modal.hidden) return;
+    var items = Array.prototype.filter.call(
+      modal.querySelectorAll('button, input, [tabindex="0"]'),
+      function (el) { return !el.disabled && el.offsetParent !== null; });
+    if (!items.length) return;
+    var first = items[0], last = items[items.length - 1];
+    if (ev.shiftKey && document.activeElement === first) { ev.preventDefault(); last.focus(); }
+    else if (!ev.shiftKey && document.activeElement === last) { ev.preventDefault(); first.focus(); }
+  }
+  function rememberOpener() {
+    var el = document.activeElement;
+    if (!el || el === document.body || (modal && modal.contains(el))) { opener = null; return; }
+    var act = el.getAttribute('data-act');
+    opener = { el: el, sel: act ? '[data-act="' + act + '"]' + (el.getAttribute('data-id') ? '[data-id="' + el.getAttribute('data-id') + '"]' : '') : null };
+  }
+  var focusAfterRender = null; // a selector, when a rebuild may follow the close
+  function focusEl(el) {
+    if (el && el.focus) { try { el.focus({ preventScroll: true }); } catch (err) { el.focus(); } }
+  }
+  function restoreFocus() {
+    var o = opener;
+    opener = null;
+    if (!o) return;
+    focusEl(o.el && o.el.isConnected ? o.el : (o.sel && root ? root.querySelector(o.sel) : null));
+    focusAfterRender = o.sel;
+  }
+
   function renderModal() {
+    var wasOpen = !!modal && !modal.hidden;
+    if (!wasOpen && (state.entry || state.picker)) rememberOpener();
+    drawModal();
+    if (wasOpen && modal.hidden) restoreFocus();
+  }
+
+  function drawModal() {
     var e = state.entry;
     if (!e && state.picker) {
       ensureModal().innerHTML = pickerHtml();
@@ -1327,7 +1370,7 @@
     }
     var m = D.matchById[e.matchId];
     var gv = m && gameView(m);
-    if (!gv) { state.entry = null; renderModal(); return; }
+    if (!gv) { state.entry = null; drawModal(); return; }
     var a = esc(e.nameA);
     var b = esc(e.nameB);
     var label = gv.row.stage === 'pool' || gv.row.stage === 'swiss' ? nextGameLabel(gv) : gameTitle(gv.bracketId);
@@ -1587,6 +1630,12 @@
     state.anim.view = 0;
     state.anim.step = null;
     if (state.entry) renderModal();
+    // The rebuild replaced the element that had focus: give it to the new copy.
+    if (focusAfterRender) {
+      var a = document.activeElement;
+      if (!a || a === document.body || !a.isConnected) focusEl(root.querySelector(focusAfterRender));
+      focusAfterRender = null;
+    }
   }
 
   // ---------------------------------------------------------------- motion
