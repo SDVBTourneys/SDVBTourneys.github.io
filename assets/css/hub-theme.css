@@ -457,3 +457,43 @@
 .hub-sl.is-pending .hub-sl-mid { color: var(--sys); }
 .hub-sl.is-fresh { animation: hub-fresh-sys 1.6s ease-out; }
 .hub-sl-why, .hub-sl-foot { font-size: 0.85em; }
+
+/* Results sort switch: two words with an underline under the active one,
+   no box, so it reads as a view option rather than navigation. */
+.hub-sort { display: flex; gap: 1.6em; margin: -0.3em 0 0.3em; }
+.hub button.hub-sort-btn {
+  background: none; border: 0; box-shadow: none; border-radius: 0; height: auto; min-height: 44px; padding: 0; line-height: 1;
+  font-size: 0.7em; font-weight: 600; letter-spacing: 0.2em; text-transform: uppercase; color: var(--mute) !important;
+}
+.hub button.hub-sort-btn.is-active {
+  color: #fff !important; text-decoration: underline; text-decoration-color: var(--sys);
+  text-decoration-thickness: 2px; text-underline-offset: 0.75em;
+}
+.hub button.hub-sort-btn:hover:not(.is-active) { color: #fff !important; background: none; }
+.hub button.hub-sort-btn:active { transform: none; }
+.hub button.hub-sort-btn:focus-visible { outline: 2px solid var(--sys); outline-offset: 2px; }
+
+/* Results by team: the team's name and record once on the left, its games
+   beside it (its score first, then the opponent). Horizontal lines only. */
+.hub-tb { margin: 0 0 0.6em; border-top: 1px solid var(--line); }
+.hub-tb-team { display: grid; grid-template-columns: minmax(6.5em, 38%) minmax(0, 1fr); border-bottom: 1px solid var(--line); }
+.hub-tb-name { padding: 0.55em 0.7em 0.55em 0; line-height: 1.25; overflow-wrap: anywhere; }
+.hub-tb-name.is-me { color: var(--acc); }
+.hub-tb-rec { display: block; margin-top: 0.15em; color: var(--mute); font-size: 0.8em; font-variant-numeric: tabular-nums; }
+.hub-tb-name.is-me .hub-tb-rec { color: var(--acc); opacity: 0.8; }
+.hub-tb-game { display: grid; grid-template-columns: 4.4em minmax(0, 1fr); align-items: center; padding: 0.55em 0; border-top: 1px solid var(--line); line-height: 1.25; }
+.hub-tb-game:first-child { border-top: 0; }
+.hub-tb-game.is-open { cursor: pointer; }
+@media (hover: hover) { .hub-tb-game.is-open:hover { background: rgba(255, 255, 255, 0.03); } }
+.hub-tb-game:focus-visible { outline: 2px solid var(--sys); outline-offset: 2px; }
+.hub-tb-game.is-none { display: block; color: var(--mute); font-size: 0.85em; }
+.hub-tb-score { text-align: center; white-space: nowrap; font-size: 1.1em; font-variant-numeric: tabular-nums; }
+.hub-tb-score .is-win { font-weight: 600; }
+.hub-tb-score .is-lose { color: var(--mute); }
+.hub-tb-opp { padding-left: 0.4em; overflow-wrap: anywhere; }
+.hub-tb-opp.is-win { font-weight: 600; }
+.hub-tb-opp.is-lose { color: var(--mute); }
+.hub-tb-opp.is-me { color: var(--acc); }
+.hub-tb-opp .hub-tag { margin: 0 0 0 0.5em; font-size: 0.6em; font-weight: 600; }
+.hub-tb-game.is-pending .hub-tb-score { color: var(--sys); }
+.hub-tb-game.is-fresh { animation: hub-fresh-sys 1.6s ease-out; }

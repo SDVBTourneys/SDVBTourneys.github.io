@@ -17,7 +17,7 @@
   var POLL_MS = 8000;
   var RETRY_MS = 10000;
   var POOLS = ['A', 'B', 'C', 'D'];
-  var KEYS = { team: 'sdvb_team', code: 'sdvb_code', queue: 'sdvb_queue', skip: 'sdvb_team_skip' };
+  var KEYS = { team: 'sdvb_team', code: 'sdvb_code', queue: 'sdvb_queue', skip: 'sdvb_team_skip', sort: 'sdvb_results_sort' };
 
   var state = {
     open: false,
@@ -631,14 +631,64 @@
       open.forEach(function (m, i) { html += poolLine(m, i === 0 ? 'Now' : i === 1 ? 'Next' : '', why); });
       html += '</div>';
     }
+    var byTeam = resultsSort() === 'team';
     if (done.length) {
       html += '<h3 class="hub-h3-count">Results <span>' + done.length + ' played</span></h3>';
+      html += '<div class="hub-sort" role="group" aria-label="Sort results">' +
+        sortBtn('order', 'By order', !byTeam) + sortBtn('team', 'By team', byTeam) + '</div>';
       if (why && !open.length) html += '<p class="hub-muted hub-sl-why">' + esc(why) + '</p>';
-      html += '<div class="hub-sls">';
-      done.forEach(function (m) { html += poolLine(m, '', why); });
-      html += '</div>';
+      if (byTeam) {
+        html += resultsByTeam(p, done, why);
+      } else {
+        html += '<div class="hub-sls">';
+        done.forEach(function (m) { html += poolLine(m, '', why); });
+        html += '</div>';
+      }
     }
-    return html + '<p class="hub-muted hub-sl-foot">' + (why ? 'Newest result first.' : 'Newest result first. Tap a game to enter or fix its score.') + '</p>';
+    var foot = byTeam && done.length ? 'Teams in standings order, each with its score first.' : 'Newest result first.';
+    return html + '<p class="hub-muted hub-sl-foot">' + foot + (why ? '' : ' Tap a game to enter or fix its score.') + '</p>';
+  }
+
+  // Results are shown in game order or grouped by team. The choice is kept
+  // on this phone.
+  function resultsSort() { return lsGet(KEYS.sort) === 'team' ? 'team' : 'order'; }
+
+  function sortBtn(val, label, on) {
+    return '<button type="button" class="hub-sort-btn' + (on ? ' is-active' : '') + '" data-act="results-sort" data-sort="' + val + '"' +
+      ' aria-pressed="' + (on ? 'true' : 'false') + '">' + label + '</button>';
+  }
+
+  // One block per team, in standings order: the team's name and record once
+  // on the left, its played games beside it as its score first, then the
+  // opponent. Each game shows up under both of its teams.
+  function resultsByTeam(p, done, why) {
+    var html = '<div class="hub-tb">';
+    D.standings[p].rows.forEach(function (r) {
+      var id = r.teamId;
+      var ms = done.filter(function (m) { return m.team_a === id || m.team_b === id; })
+        .sort(function (a, b) { return a.game_number - b.game_number; });
+      var me = state.myTeam && id === state.myTeam;
+      html += '<div class="hub-tb-team"><div class="hub-tb-name' + (me ? ' is-me' : '') + '">' + esc(teamName(id)) +
+        '<span class="hub-tb-rec">' + record(r) + '</span></div><div class="hub-tb-games">';
+      if (!ms.length) html += '<div class="hub-tb-game is-none">No games played yet.</div>';
+      ms.forEach(function (m) {
+        var flip = m.team_b === id;
+        var mine = flip ? m.score_b : m.score_a;
+        var theirs = flip ? m.score_a : m.score_b;
+        var opp = flip ? m.team_a : m.team_b;
+        var won = mine > theirs;
+        var oppCls = 'hub-tb-opp' + (won ? ' is-lose' : ' is-win') + (state.myTeam && opp === state.myTeam ? ' is-me' : '');
+        var tags = (m.pending ? ' <span class="hub-tag is-warn">Waiting to send</span>' : '') + (m.edit_count > 0 ? ' <span class="hub-tag">Edited</span>' : '');
+        var attrs = why ? '' : ' data-act="open" data-id="' + esc(m.id) + '" role="button" tabindex="0" aria-label="' +
+          esc('Edit score: Game ' + m.game_number + ', ' + teamName(m.team_a) + ' vs ' + teamName(m.team_b)) + '"';
+        html += '<div class="hub-tb-game' + (why ? '' : ' is-open') + (m.pending ? ' is-pending' : '') + '" data-mid="' + esc(m.id) + '"' + attrs + '>' +
+          '<span class="hub-tb-score"><span class="' + (won ? 'is-win' : 'is-lose') + '">' + mine + '</span><span class="hub-sl-dash">–</span>' +
+          '<span class="' + (won ? 'is-lose' : 'is-win') + '">' + theirs + '</span></span>' +
+          '<span class="' + oppCls + '">' + esc(teamName(opp)) + tags + '</span></div>';
+      });
+      html += '</div></div>';
+    });
+    return html + '</div>';
   }
 
   // ------------------------------------------------------------------ Swiss
@@ -1561,6 +1611,9 @@
       closeEntry();
     } else if (act === 'save') {
       saveEntry();
+    } else if (act === 'results-sort') {
+      lsSet(KEYS.sort, btn.getAttribute('data-sort') === 'team' ? 'team' : 'order');
+      render();
     } else if (act === 'unlock') {
       unlock();
     } else if (act === 'bracket-step') {
@@ -1605,7 +1658,7 @@
   }
 
   function onKeydown(ev) {
-    if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.classList && (ev.target.classList.contains('hub-tree-card') || ev.target.classList.contains('hub-sl')) && ev.target.getAttribute('data-act') === 'open') {
+    if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.classList && (ev.target.classList.contains('hub-tree-card') || ev.target.classList.contains('hub-sl') || ev.target.classList.contains('hub-tb-game')) && ev.target.getAttribute('data-act') === 'open') {
       ev.preventDefault();
       openEntry(ev.target.getAttribute('data-id'));
       return;
