@@ -1,0 +1,81 @@
+# Sand Dunes Volleyball site
+
+A static GitHub Pages site built on the HTML5 UP "Dimension" template, with
+a Tournament Hub backed by Supabase. This repo is public, so never put
+secrets, personal details or real event codes in it.
+
+## Layout
+- `index.html`: the site. The Tournament Hub is the `#hub` article.
+  Past tournaments are `<details>`/`<summary>` dropdowns.
+- `admin.html`: host page (not linked, noindex). Login, then tabs:
+  overview, teams, games, finalize, activity.
+- `assets/js/tracker/logic.js`: all tournament rules, shared by both pages
+  and the tests. It covers:
+  - score validation;
+  - pool standings and tiebreaks;
+  - cross-pool ranking and seeding;
+  - brackets;
+  - Swiss pairings and standings.
+- `assets/js/tracker/tracker.js`: the hub UI. `admin.js`: the host page UI.
+  `config.js`: the public Supabase URL and publishable key only.
+- `assets/css/hub-theme.css`: hub styling (index.html only).
+  `tracker.css` is shared. `main.css` is the template's own CSS.
+- `supabase/migrations/`: the database schema and the database functions
+  the pages call (rpcs). **They apply to the live database automatically
+  when merged to main**, so treat a migration PR as a deploy.
+- `tests/`: `logic.test.js` (rules) and `migration.test.js` (keeps the SQL
+  bracket rows in step with logic.js). CI runs both on every PR.
+
+## Commands
+- Tests: `node --test tests/logic.test.js tests/migration.test.js`.
+  No install step: they use Node's built-in runner.
+- Screenshots of the hub or host page at any tournament stage: the
+  `hub-preview` skill (`.claude/skills/hub-preview/`). It uses a fake
+  backend, so it never touches the real database. When a migration changes
+  an rpc, update `fake-backend.js` to match.
+- A hook in `.claude/settings.json` runs the tests after edits to
+  logic.js, migrations or tests. Edits made with shell commands (sed and
+  the like) skip it, so run the tests yourself after those.
+
+## Workflow the owner wants
+- One PR per feature, then stop and wait for the owner's review.
+- Never push to a branch whose PR is still open unless asked. First check
+  whether the last PR merged:
+  `gh api repos/SDVBTourneys/SDVBTourneys.github.io/pulls/N --jq '.state+" merged="+(.merged|tostring)'`.
+  A follow-up pushed after a merge is lost from that PR.
+- After a merge, restart the working branch from `origin/main`.
+- For UI ideas, show mockups and options first; build only the one chosen.
+- Check UI changes visually (hub-preview) on a phone-sized screen. Most
+  players use phones.
+- Don't rewrite main's history. The owner decided against it.
+
+## Design rules (hub)
+- Line-art style: thin `--line` rules and underlines, no boxes or cards,
+  no filled highlight rows.
+- Orange `--acc` (#f2a65e) means "you / your team". Blue `--sys` (#6f9cff)
+  is the app's own voice: links, the active tab, the live dot, notices and
+  warnings. Don't use either for decoration.
+- Your team is shown by an orange name only, not by highlighting the row.
+- Bold means the winner. Muted `--mute` text is for secondary details.
+- Tap targets are at least 44px tall.
+- Show tiebreak notes only once they're final, not during pool play.
+
+## Template quirks
+- `main.css` forces `color: #fff !important` on buttons. Overriding it
+  needs `!important` too.
+- The hub article is CSS-transformed, which breaks `position: fixed`
+  inside it. So the score modal and the phone tab bar are appended to
+  `<body>`.
+- Because the tab bar is fixed, full-page screenshots show it mid-page.
+  That's an artifact of the screenshot, not a bug.
+
+## Hub details worth knowing
+- localStorage keys: `sdvb_team`, `sdvb_code`, `sdvb_queue`,
+  `sdvb_team_skip`, `sdvb_results_sort`.
+- Score rules: a game ends at exactly 21, or in overtime at exactly a
+  2-point lead (23-21, not 25-21). Forfeits are recorded as 21-0.
+  `validateScore` in logic.js is the source of truth.
+- Pools: 4 pools of 5, 10 games each. Standings group teams by record;
+  the rules settle ties, and the host settles any left.
+- Swiss: 16 teams; 3 wins goes to the winners bracket, 3 losses to the
+  losers bracket (5 rounds at most), each an 8-team bracket.
