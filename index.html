@@ -92,8 +92,8 @@
 						        </section>
 						        <section id="previous-tournaments">
 						            <h2>Previous Tournaments</h2>
-						            <div class="tournament">
-			                            <h3 class="collapsible" style="padding:10px; margin: 0 0 0 0;">Monster Blocktober Tournament</h3>
+						            <details class="tournament">
+			                            <summary class="collapsible"><h3>Monster Blocktober Tournament</h3></summary>
 			                            <div class="tournament-details">
 			                                <a target="_blank" rel="noopener noreferrer" href="https://docs.google.com/spreadsheets/d/1u3ZZT5mZwhRcfbsgiNTlMxXIs68UKY1VPg0uhsOj4SM/edit?usp=sharing">Tournament Results</a>
 			                                <div class="enlarged-image">
@@ -102,9 +102,9 @@
 			                                <p>Winners: <strong>Drew and Rachael</strong></p>
 			                                <img src="images/blocktober.jpeg" alt="Tournament Photo" loading="lazy" decoding="async" class="thumbnail">
 			                            </div>
-			                        </div>
-			                        <div class="tournament">
-			                            <h3 class="collapsible" style="padding:10px; margin: 0 0 0 0;">Spring King & Queen Tournament</h3>
+			                        </details>
+			                        <details class="tournament">
+			                            <summary class="collapsible"><h3>Spring King & Queen Tournament</h3></summary>
 			                            <div class="tournament-details">
 			                                <a target="_blank" rel="noopener noreferrer" href="https://docs.google.com/spreadsheets/d/1nz4Pzw8Gfr88RHMAq9hasmYwQ-NAGZZU6oQnIqd_WV8">Tournament Results</a>
 			                                <div class="enlarged-image">
@@ -113,9 +113,9 @@
 			                                <p>Winners: <strong>Jacob and Jade</strong></p>
 			                                <img src="images/king-queen.JPEG" alt="Tournament Photo" loading="lazy" decoding="async" class="thumbnail">
 			                            </div>
-			                        </div>
-						            <div class="tournament">
-						                <h3 class="collapsible" style="padding:10px; margin: 0 0 0 0;">Friendsgiving Tournament</h3>
+			                        </details>
+						            <details class="tournament">
+						                <summary class="collapsible"><h3>Friendsgiving Tournament</h3></summary>
 						                <div class="tournament-details">
 						                    <a target="_blank" rel="noopener noreferrer" href="https://docs.google.com/spreadsheets/d/1a_uhYhtqShVPJEKWMr41OxskTl62sOwq6y0gcijS4L8">Tournament Results</a>
 						                    <div class="enlarged-image">
@@ -124,9 +124,9 @@
 						                    <p>Winners: <strong>Wade and Jade</strong></p>
 						                    <img src="images/friendsgiving.jpeg" alt="Tournament Photo" loading="lazy" decoding="async" class="thumbnail">
 						                </div>
-						            </div>
-						            <div class="tournament">
-						                <h3 class="collapsible" style="padding:10px; margin: 0 0 0 0;">Max and Stef's Birthday Tournament</h3>
+						            </details>
+						            <details class="tournament">
+						                <summary class="collapsible"><h3>Max and Stef's Birthday Tournament</h3></summary>
 						                <div class="tournament-details">
 						                    <a target="_blank" rel="noopener noreferrer" href="https://docs.google.com/spreadsheets/d/19n_ERlVI005RfQ1x-Q4b2mI7Kdy9yQYb9vNP6R2G1_4">Tournament Results</a>
 						                    <div class="enlarged-image">
@@ -135,7 +135,7 @@
 						                    <p>Winners: <strong>Anthony and Rachael</strong></p>
 						                    <img src="images/bday.jpeg" alt="Tournament Photo" loading="lazy" decoding="async" class="thumbnail">
 						                </div>
-						            </div>
+						            </details>
 						        </section>
 							</article>
 
@@ -194,19 +194,6 @@
 		        });
 		    </script>
 
-		    <script>
-		        document.querySelectorAll('.collapsible').forEach(function(item) {
-		            item.addEventListener('click', function() {
-		                this.classList.toggle('active');
-		                var details = this.nextElementSibling;
-		                if (details.style.display === 'block') {
-		                    details.style.display = 'none';
-		                } else {
-		                    details.style.display = 'block';
-		                }
-		            });
-		        });
-		</script>
 
 	</body>
 </html>
