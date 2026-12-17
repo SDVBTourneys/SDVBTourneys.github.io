@@ -1581,7 +1581,32 @@
     showTabbar(on);
     document.documentElement.classList.toggle('hub-tabbar-chips', inPool);
     if (on) tabbar.innerHTML = (inPool ? chipsHtml(true) : '') + segHtml(false);
+    // A new page starts with the pool row showing; data refreshes keep its state.
+    if (on && tuck.view !== state.view) { tuck.view = state.view; tuck.y = window.pageYOffset || 0; tuck.run = 0; setTucked(false); }
   }
+
+  // On long pool pages the pool row tucks behind the bar while you scroll
+  // down, and comes back when you scroll up or reach the top or bottom.
+  // Short pages (early in a tournament) never tuck: there's nothing to gain.
+  var TUCK_MIN_PAGE = 400; // px the page must scroll before tucking is used
+  var TUCK_RUN = 32;       // px of steady scrolling one way before it reacts
+  var tuck = { view: null, y: 0, run: 0, on: false };
+  function setTucked(on) {
+    tuck.on = on;
+    if (tabbar) tabbar.classList.toggle('is-tucked', on);
+  }
+  window.addEventListener('scroll', function () {
+    if (!tabbar || tabbar.hidden || !document.documentElement.classList.contains('hub-tabbar-chips')) return;
+    var y = window.pageYOffset || 0;
+    var room = document.documentElement.scrollHeight - window.innerHeight;
+    var dy = y - tuck.y;
+    tuck.y = y;
+    if (room < TUCK_MIN_PAGE || y < 60 || y > room - 40) { tuck.run = 0; if (tuck.on) setTucked(false); return; }
+    // Count steady movement in one direction; a change of direction starts over.
+    tuck.run = (dy > 0) === (tuck.run > 0) ? tuck.run + dy : dy;
+    if (tuck.run > TUCK_RUN && !tuck.on) setTucked(true);
+    else if (tuck.run < -TUCK_RUN && tuck.on) setTucked(false);
+  }, { passive: true });
 
   if (phoneMq.addEventListener) phoneMq.addEventListener('change', function () { if (state.open) render(); });
   else if (phoneMq.addListener) phoneMq.addListener(function () { if (state.open) render(); });
