@@ -577,19 +577,68 @@
       '</div><div class="hub-game-act">' + act + '</div></div>';
   }
 
+  // One pool game as a scoreline: team, score, team on one line, so the
+  // score sits between the names instead of in a column on the right.
+  // Your team's name is orange. A game that can be scored opens the score
+  // pop-up when tapped anywhere on the row.
+  function poolLine(m, tag, why) {
+    var scored = hasScore(m);
+    var winA = scored && m.score_a > m.score_b;
+    var winB = scored && m.score_b > m.score_a;
+    var can = !why;
+    var side = function (id, win) {
+      var cls = 'hub-sl-team' + (scored ? (win ? ' is-win' : ' is-lose') : '') + (state.myTeam && id === state.myTeam ? ' is-me' : '');
+      return '<span class="' + cls + '">' + esc(teamName(id)) + '</span>';
+    };
+    var mid;
+    if (scored) {
+      mid = '<span class="' + (winA ? 'is-win' : 'is-lose') + '">' + m.score_a + '</span><span class="hub-sl-dash">–</span>' +
+        '<span class="' + (winB ? 'is-win' : 'is-lose') + '">' + m.score_b + '</span>';
+    } else if (can && tag === 'Now') {
+      mid = '<span class="hub-sl-score">Score</span>';
+    } else {
+      mid = '<span class="hub-sl-vs">vs</span>';
+    }
+    var head = '#' + m.game_number + (tag ? ' · <span class="hub-sl-tag">' + tag + '</span>' : '');
+    if (m.pending) head += ' <span class="hub-tag is-warn">Waiting to send</span>';
+    if (m.edit_count > 0) head += ' <span class="hub-tag">Edited</span>';
+    var label = (scored ? 'Edit score: ' : 'Enter score: ') + 'Game ' + m.game_number + ', ' + teamName(m.team_a) + ' vs ' + teamName(m.team_b);
+    var attrs = can ? ' data-act="open" data-id="' + esc(m.id) + '" role="button" tabindex="0" aria-label="' + esc(label) + '"' : '';
+    return '<div class="hub-sl' + (scored ? ' is-final' : '') + (can ? ' is-open' : '') + (m.pending ? ' is-pending' : '') + '" data-mid="' + esc(m.id) + '"' + attrs + '>' +
+      '<div class="hub-sl-no">' + head + '</div>' +
+      '<div class="hub-sl-line">' + side(m.team_a, winA) + '<span class="hub-sl-mid">' + mid + '</span>' + side(m.team_b, winB) + '</div></div>';
+  }
+
   function renderPool(p) {
     var ms = D.poolMatches[p];
     var court = (ms[0] && ms[0].court) || POOLS.indexOf(p) + 1;
-    var html = '<h3>Pool ' + p + ' · Court ' + court + '</h3>' + standingsTable(p) + courtStatus(p);
+    var html = '<h3>Pool ' + p + ' · Court ' + court + '</h3>' + standingsTable(p);
     var st = D.standings[p];
     if (st.needsManual) {
       html += '<div class="hub-notice"><span>This pool has a tie the rules cannot break. The host will decide.</span></div>';
     }
-    html += '<h3>Games</h3>';
-    if (!ms.length) html += '<p class="hub-muted">The schedule has not been set up yet.</p>';
-    html += '<div class="hub-games">';
-    ms.forEach(function (m) { html += gameRow(m); });
-    return html + '</div>';
+    if (!ms.length) return html + '<h3>Games</h3><p class="hub-muted">The schedule has not been set up yet.</p>';
+
+    // Games left to play, in schedule order (the court plays them in order,
+    // so the first is on court now), then results, newest first.
+    var open = ms.filter(function (m) { return !hasScore(m); });
+    var done = ms.filter(function (m) { return hasScore(m); }).reverse();
+    var why = entryBlock(gameView(ms[0]));
+    if (open.length) {
+      html += '<h3 class="hub-h3-count">Still to play <span>' + open.length + ' left</span></h3>';
+      if (why) html += '<p class="hub-muted hub-sl-why">' + esc(why) + '</p>';
+      html += '<div class="hub-sls">';
+      open.forEach(function (m, i) { html += poolLine(m, i === 0 ? 'Now' : i === 1 ? 'Next' : '', why); });
+      html += '</div>';
+    }
+    if (done.length) {
+      html += '<h3 class="hub-h3-count">Results <span>' + done.length + ' played</span></h3>';
+      if (why && !open.length) html += '<p class="hub-muted hub-sl-why">' + esc(why) + '</p>';
+      html += '<div class="hub-sls">';
+      done.forEach(function (m) { html += poolLine(m, '', why); });
+      html += '</div>';
+    }
+    return html + '<p class="hub-muted hub-sl-foot">' + (why ? 'Newest result first.' : 'Newest result first. Tap a game to enter or fix its score.') + '</p>';
   }
 
   // ------------------------------------------------------------------ Swiss
@@ -1556,7 +1605,7 @@
   }
 
   function onKeydown(ev) {
-    if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.classList && ev.target.classList.contains('hub-tree-card') && ev.target.getAttribute('data-act') === 'open') {
+    if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.classList && (ev.target.classList.contains('hub-tree-card') || ev.target.classList.contains('hub-sl')) && ev.target.getAttribute('data-act') === 'open') {
       ev.preventDefault();
       openEntry(ev.target.getAttribute('data-id'));
       return;
