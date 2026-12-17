@@ -1716,13 +1716,33 @@ input, select, textarea {
     text-decoration: none;
 }
 
+/* Each past tournament is a <details>: the browser opens and closes it,
+   with keyboard and screen reader support built in. */
 .tournament-details {
-    display: none;
     padding: 10px;
 }
 
 .tournament .collapsible {
     cursor: pointer;
+    list-style: none;
+}
+
+.tournament .collapsible::-webkit-details-marker {
+    display: none;
+}
+
+.tournament .collapsible {
+    display: block;
+}
+
+.tournament .collapsible h3 {
+    margin: 0;
+    padding: 10px;
+}
+
+.tournament .collapsible:focus-visible {
+    outline: 2px solid #ffffff;
+    outline-offset: 2px;
 }
 
 /* Tournaments Page */
