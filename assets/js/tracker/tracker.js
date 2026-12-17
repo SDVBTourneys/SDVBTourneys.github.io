@@ -417,6 +417,14 @@
   function record(r) { return r.w + '\u2013' + r.l; }
   function signed(n) { return n > 0 ? '+' + n : n < 0 ? '\u2212' + (-n) : '0'; }
 
+  // Whether two or more teams in a pool share a record (so the tiebreak rules
+  // decide their order).
+  function hasSameRecord(rows) {
+    var seen = {};
+    return rows.some(function (r) { var k = r.w + '-' + r.l; if (seen[k]) return true; seen[k] = true; return false; });
+  }
+  var SAME_RECORD_RULE = 'Same record: two teams go by head-to-head, three or more by points in the games among them.';
+
   function standingsTable(p) {
     var st = D.standings[p];
     if (!st.rows.length) return '<p class="hub-muted">Teams for this pool have not been set up yet.</p>';
@@ -431,6 +439,9 @@
     var played = D.poolMatches[p].filter(hasScore).length;
     html += '<div class="hub-legend">' + played + ' of ' + D.poolMatches[p].length + ' games played' +
       (st.complete ? '' : ' (standings are provisional)') + '</div>';
+    // While provisional there are no per-team tiebreak notes, so say the rule
+    // once when it is what orders some rows.
+    if (!st.complete && played && hasSameRecord(st.rows)) html += '<div class="hub-legend hub-rule">' + SAME_RECORD_RULE + '</div>';
     return html;
   }
 
@@ -474,11 +485,51 @@
     return found;
   }
 
-  // Pool games: "Game 1 · Pool A · Court 3". Playoffs: just the round.
+  // Pool games: "Game 1 · Pool A · Court 3". Playoffs: the round, and the
+  // court once the host has set one.
   function nextGameLabel(gv) {
     if (gv.row.stage === 'swiss') return 'Round ' + gv.row.swiss_round + ' · Game ' + gv.row.game_number + (gv.row.court ? ' · Court ' + gv.row.court : '');
-    if (gv.row.stage !== 'pool') return roundName(gv.bracketId);
+    if (gv.row.stage !== 'pool') return roundName(gv.bracketId) + (gv.row.court ? ' · Court ' + gv.row.court : '');
     return 'Game ' + gv.row.game_number + ' · Pool ' + gv.row.pool + (gv.row.court ? ' · Court ' + gv.row.court : '');
+  }
+
+  // Where your next game is in line, for the "Your next game" panel:
+  // { text, label }. text is the line that answers "am I on?"; label is the
+  // game line under it. Courts play in schedule order, so the first unscored
+  // game on a court is on now (the same rule as the Now / Next lines).
+  function queueLine(gv) {
+    var m = gv.row;
+    var at = function (list) { for (var j = 0; j < list.length; j++) if (list[j].id === m.id) return j; return -1; };
+    var ordinal = function (open) {
+      var i = at(open);
+      if (i === 0) return 'On court now';
+      if (i === 1) return 'Next up, after #' + open[0].game_number;
+      return i + ' games before yours';
+    };
+    if (m.stage === 'pool') {
+      return { text: ordinal((D.poolMatches[m.pool] || []).filter(function (x) { return !hasScore(x); })), label: nextGameLabel(gv) };
+    }
+    if (m.stage === 'swiss') {
+      var sw = D.swiss;
+      var cur = sw.rounds[sw.rounds.length - 1];
+      if (!cur || at(cur.games) < 0) return { text: '', label: nextGameLabel(gv) };
+      var sameCourt = cur.games.filter(function (x) { return x.court === m.court && !hasScore(x); });
+      if (at(sameCourt) === 0) return { text: 'On court now', label: nextGameLabel(gv) };
+      // Games after the first on each court start on whichever court frees up.
+      var now = {};
+      for (var c = 1; c <= L.SWISS.courts; c++) {
+        var first = cur.games.filter(function (x) { return x.court === c && !hasScore(x); })[0];
+        if (first) now[first.id] = true;
+      }
+      var waiting = cur.games.filter(function (x) { return !hasScore(x) && !now[x.id]; });
+      var k = at(waiting);
+      var label = 'Round ' + m.swiss_round + ' · Game ' + m.game_number;
+      var nth = k + 1;
+      var suffix = (nth % 100 >= 11 && nth % 100 <= 13) ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[nth % 10] || 'th');
+      return { text: k <= 0 ? 'Next up, on the first free court' : nth + suffix + ' in line for a free court', label: label };
+    }
+    // Bracket games get a court only if the host sets one.
+    return { text: m.court ? '' : 'Court to be announced', label: nextGameLabel(gv) };
   }
 
   function nextGameCard() {
@@ -495,8 +546,10 @@
     }
     var opp = gv.teamA === state.myTeam ? gv.teamB : gv.teamA;
     var why = gv.teamA && gv.teamB ? entryBlock(gv) : 'Waiting on earlier games.';
+    var q = queueLine(gv);
     html += '<div class="hub-next-row"><div><div class="hub-next-opp">vs ' + esc(teamName(opp)) + '</div>' +
-      '<div class="hub-muted">' + esc(nextGameLabel(gv)) + '</div></div>' +
+      (q.text ? '<div class="hub-next-when">' + esc(q.text) + '</div>' : '') +
+      '<div class="hub-muted">' + esc(q.label) + '</div></div>' +
       (why ? '' : '<button type="button" class="hub-btn hub-btn-score" data-act="open" data-id="' + esc(gv.id) + '">Enter score</button>') +
       '</div></div>';
     return html;

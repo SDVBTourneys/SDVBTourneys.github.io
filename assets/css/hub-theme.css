@@ -81,6 +81,9 @@
 .hub-next h3 { border: 0; padding: 0; font-size: 0.72em; letter-spacing: 0.25em; color: var(--mute); margin-bottom: 0.5em; }
 .hub-next-row { align-items: flex-end; gap: 1em; }
 .hub-next-opp { font-size: 1.5em; font-weight: 600; line-height: 1.2; }
+/* "On court now" / "Next up, after #7": the site telling you where you are */
+.hub-next-when { margin-top: 0.3em; color: var(--sys); font-weight: 600; }
+.hub-legend.hub-rule { margin-top: 0.35em; }
 .hub-next button.hub-btn-score { border-color: var(--acc); color: var(--acc) !important; }
 .hub-next button.hub-btn-score:hover { background: var(--acc-soft); }
 
