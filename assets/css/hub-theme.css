@@ -256,9 +256,22 @@
   background: #131519; -webkit-backdrop-filter: none; backdrop-filter: none; overflow: hidden;
 }
 .hub-tabbar .hub-chips.is-slim.is-entering { animation-timing-function: ease-out; }
+/* The open pool's blue line: 3px, and lifted 1px so the bar's white top
+   line (which overlaps the row's bottom edge) doesn't hide half of it. */
 .hub-tabbar .hub-chips.is-slim .hub-chip-thumb {
-  top: auto; bottom: 0; left: 0; height: 2px; width: 25%; border-radius: 0; background: var(--acc); box-shadow: none;
+  top: auto; bottom: 1px; left: 0; height: 3px; width: 25%; border-radius: 0; background: var(--acc); box-shadow: none;
   transform: translateX(calc(var(--i) * 100%));
+}
+
+/* Long pool pages: the pool row glides down behind the bar while you scroll
+   down, and back up when you scroll up. (tracker.js decides when.) */
+.hub-tabbar .hub-seg { position: relative; z-index: 2; }
+.hub-tabbar .hub-chips.is-slim {
+  position: relative; z-index: 1;
+  transition: transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.hub-tabbar.is-tucked .hub-chips.is-slim:not(:focus-within) {
+  transform: translateY(calc(100% + 4px)); pointer-events: none;
 }
 .hub-tabbar button.hub-chip-pool {
   padding: 0.65em 0; border-radius: 0; font-size: 0.78em; letter-spacing: 0.2em; text-transform: uppercase;
