@@ -207,7 +207,7 @@
 .hub-modal .hub-entry-actions button.hub-btn { width: 100%; flex: none; min-height: 48px; padding: 0.9em 1em; }
 .hub-modal button#hub-save { background: var(--acc); border-color: var(--acc); color: #1b1f22 !important; }
 .hub-modal button#hub-save:hover { background: #f5b577; }
-.hub-modal button#hub-save:disabled { opacity: 0.35; }
+.hub-modal button#hub-save:disabled { opacity: 1; background: transparent; border-color: var(--line); color: var(--mute) !important; cursor: default; }
 .hub-modal .hub-entry-actions button[data-act="cancel"] { border: 0; background: none; color: var(--mute) !important; }
 .hub-modal .hub-entry-actions button[data-act="cancel"]:hover { color: #fff !important; }
 
@@ -558,3 +558,26 @@ html.hub-modal-open .hub-toast { visibility: hidden; }
   position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0;
   overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
 }
+
+/* ---------------------------------------------------------------------
+   One Score mark everywhere a game can be scored: an outlined word,
+   orange on your game, blue on anyone else's. Edits keep the pencil.
+   --------------------------------------------------------------------- */
+.hub-sl-score.is-mine { border-color: var(--acc); color: var(--acc); }
+.hub-tree-mark.is-score {
+  border: 1px solid var(--sys); border-radius: 4px; padding: 0.3em 0.6em; line-height: 1;
+  font-size: 0.85em; letter-spacing: 0.15em; text-transform: uppercase;
+}
+.hub-tree-card.is-mine .hub-tree-mark.is-score { border-color: var(--acc); color: var(--acc); }
+/* My team lists only your games, so its Score buttons are orange too. */
+.hub-games button.hub-btn-score { border-color: var(--acc); color: var(--acc) !important; }
+.hub-games button.hub-btn-score:hover { background: var(--acc-soft); border-color: var(--acc); }
+
+/* ---------------------------------------------------------------------
+   Tap targets: at least 44px. Text-sized buttons inside a line grow
+   their hit area with padding the line doesn't see.
+   --------------------------------------------------------------------- */
+.hub-notice { align-items: center; }
+.hub-notice button { min-height: 44px; min-width: 44px; padding: 0 0.6em; margin: -0.5em -0.6em -0.5em 0; }
+.hub-chip button { display: inline-block; padding: 0.85em 0.5em; margin: -0.85em -0.5em -0.85em 0; }
+.hub-modal button.hub-picker-team { min-height: 44px; }
