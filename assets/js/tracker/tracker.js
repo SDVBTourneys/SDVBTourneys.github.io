@@ -209,9 +209,72 @@
     saveQueue();
   }
 
-  function notice(text, isError) {
-    state.notices.push({ text: text, error: !!isError, id: Date.now() + Math.random() });
+  function notice(text, isError, kind) {
+    state.notices.push({ text: text, error: !!isError, kind: kind || '', id: Date.now() + Math.random() });
     if (state.notices.length > 3) state.notices.shift();
+    announce(text);
+  }
+
+  // ------------------------------------------------- saved line + live region
+  //
+  // After a score is saved (or a waiting one is sent), a short line rises
+  // above the bottom of the screen for a few seconds. Like the pop-ups it
+  // lives on <body>, so it shows wherever you are scrolled. Screen readers
+  // hear it, and every notice, through one hidden live region.
+
+  var liveEl = null;
+  var toastEl = null;
+  var toastTimer = null;
+  var TOAST_MS = 4500;
+
+  function announce(text) {
+    if (!liveEl) {
+      liveEl = document.createElement('div');
+      liveEl.className = 'hub-sr';
+      liveEl.setAttribute('role', 'status');
+      liveEl.setAttribute('aria-live', 'polite');
+      document.body.appendChild(liveEl);
+    }
+    // Clear first so the same words twice in a row are read again.
+    liveEl.textContent = '';
+    setTimeout(function () { liveEl.textContent = text; }, 60);
+  }
+
+  function hideToast() {
+    clearTimeout(toastTimer);
+    if (toastEl) toastEl.classList.remove('is-on');
+  }
+
+  function toast(label, detail) {
+    if (!toastEl) {
+      toastEl = document.createElement('div');
+      toastEl.className = 'hub hub-toast';
+      document.body.appendChild(toastEl);
+      toastEl.addEventListener('click', function (ev) {
+        ev.stopPropagation(); // the template closes the hub on outside clicks
+        hideToast();
+      });
+    }
+    toastEl.innerHTML = '<span class="fa fa-check" aria-hidden="true"></span>' +
+      '<span><b>' + esc(label) + '</b>' + (detail ? ' ' + esc(detail) : '') + '</span>';
+    // Sit just above the phone tab bar when it shows.
+    var bottom = 16;
+    if (tabbar && !tabbar.hidden) bottom = Math.max(bottom, window.innerHeight - tabbar.getBoundingClientRect().top + 10);
+    toastEl.style.bottom = bottom + 'px';
+    toastEl.classList.remove('is-on');
+    void toastEl.offsetWidth;
+    toastEl.classList.add('is-on');
+    announce(label + (detail ? ' ' + detail : ''));
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(hideToast, TOAST_MS);
+  }
+
+  // "Homer & Marge win 21–16" for a score, or '' if the game isn't known.
+  function resultLine(matchId, a, b) {
+    var m = D && D.matchById[matchId];
+    var gv = m && gameView(m);
+    if (!gv || !gv.teamA || !gv.teamB) return '';
+    return teamName(a > b ? gv.teamA : gv.teamB) + ' win ' + Math.max(a, b) + '\u2013' + Math.min(a, b);
   }
 
   function mergeMatch(row) {
@@ -261,11 +324,14 @@
     var items = state.queue.slice();
     var chain = Promise.resolve();
     var stop = false;
+    var sent = [];
     items.forEach(function (it) {
       chain = chain.then(function () {
         if (stop) return null;
         return sendScore(it, false).then(function (res) {
-          if (res.status === 'rejected') {
+          if (res.status === 'ok') {
+            sent.push(it);
+          } else if (res.status === 'rejected') {
             removeFromQueue(it.matchId);
             notice('A score you entered was not saved: ' + res.message, true);
           } else if (res.status !== 'ok') {
@@ -276,7 +342,11 @@
     });
     return chain.then(function () {
       flushing = false;
+      // Once nothing is waiting, the "No signal" notice is out of date.
+      if (sent.length && !state.queue.length) state.notices = state.notices.filter(function (n) { return n.kind !== 'queued'; });
       if (!state.entry) render(); else updateChip();
+      if (sent.length === 1) toast('Sent.', resultLine(sent[0].matchId, sent[0].a, sent[0].b) || 'Your waiting score is saved.');
+      else if (sent.length > 1) toast('Sent.', sent.length + ' waiting scores are saved.');
     });
   }
 
@@ -1171,6 +1241,13 @@
     });
     modal.addEventListener('input', onInput);
     modal.addEventListener('keydown', onKeydown);
+    // Leaving a score box with both filled in shows any error right away.
+    modal.addEventListener('focusout', function (ev) {
+      var e = state.entry;
+      if (!e || e.checked || !/^hub-s[ab]$/.test(ev.target.id) || !entryValues().ready) return;
+      e.checked = true;
+      updateEntryUI();
+    });
     // Escape closes the pop-up only, not the hub card behind it.
     window.addEventListener('keyup', function (ev) {
       if ((state.entry || state.picker) && (ev.key === 'Escape' || ev.keyCode === 27)) {
@@ -1209,6 +1286,7 @@
         '<label><span class="hub-name">' + a + '</span><input id="hub-sa" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" value="' + esc(e.a) + '"></label>' +
         '<label><span class="hub-name">' + b + '</span><input id="hub-sb" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" value="' + esc(e.b) + '"></label>' +
       '</div>' +
+      '<p class="hub-entry-rule">To 21. Overtime ends at a 2-point lead (23-21). Forfeit: 21-0.</p>' +
       (e.needCode ? '<input id="hub-code" class="hub-code" type="text" autocomplete="off" autocapitalize="characters" placeholder="Event code" aria-label="Event code" value="' + esc(e.code) + '">' : '') +
       '<div class="hub-entry-msg" id="hub-entry-msg" aria-live="polite"></div>' +
       '<div class="hub-entry-actions">' +
@@ -1242,7 +1320,9 @@
       valid = r.valid;
       if (!e.message) {
         if (r.valid) { text = (r.winner === 'a' ? e.nameA : e.nameB) + ' win ' + Math.max(v.a, v.b) + '–' + Math.min(v.a, v.b); cls = 'is-good'; }
-        else { text = r.reason; cls = 'is-bad'; }
+        // A one-digit box may still be mid-typing (the "2" of 23-21), so
+        // hold the error until both have two digits, a box is left, or Save.
+        else if (e.checked || (e.a.trim().length > 1 && e.b.trim().length > 1)) { text = r.reason; cls = 'is-bad'; }
       }
     }
     msg.textContent = text;
@@ -1266,6 +1346,7 @@
       nameA: teamName(gv.teamA),
       nameB: teamName(gv.teamB),
       message: '',
+      checked: false,
       busy: false
     };
     renderModal();
@@ -1288,6 +1369,7 @@
   function saveEntry() {
     var e = state.entry;
     var v = entryValues();
+    if (e && v.ready && !e.checked) { e.checked = true; updateEntryUI(); }
     if (!e || e.busy || !v.ready || !L.validateScore(v.a, v.b).valid) return;
     var code = e.code.trim();
     if (!code) { e.message = 'Enter the event code.'; e.needCode = true; renderModal(); return; }
@@ -1297,16 +1379,18 @@
     updateEntryUI();
     sendScore(item, true).then(function (res) {
       if (res.status === 'ok') {
+        var line = (v.a > v.b ? e.nameA : e.nameB) + ' win ' + Math.max(v.a, v.b) + '\u2013' + Math.min(v.a, v.b);
         state.entry = null;
         state.deferred = false;
         renderModal();
         render();
+        toast('Saved.', line);
       } else if (res.status === 'network') {
         // No signal: keep the score on this phone and keep trying.
         removeFromQueue(item.matchId);
         state.queue.push(item);
         saveQueue();
-        notice('No signal. Your score is saved on this phone and will send automatically when you are back online.', false);
+        notice('No signal. Your score is saved on this phone and will send automatically when you are back online.', false, 'queued');
         state.entry = null;
         renderModal();
         render();
@@ -1711,6 +1795,7 @@
     else if (id === 'hub-code') e.code = ev.target.value;
     else return;
     e.message = '';
+    if (id !== 'hub-code') e.checked = false; // typing again: hold errors again
     updateEntryUI();
   }
 
