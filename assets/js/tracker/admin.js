@@ -750,6 +750,19 @@
     else if (S.view === 'finalize') html += finalizeView();
     else html += activityView();
     root.innerHTML = html;
+    fitTabs();
+  }
+
+  // Tab rows scroll sideways on phones: bring the open tab into view, and
+  // fade the right edge while more tabs are hidden there.
+  function fitTabs() {
+    Array.prototype.forEach.call(root.querySelectorAll('.hub-tabs'), function (row) {
+      var on = row.querySelector('.is-active');
+      if (on && on.offsetLeft + on.offsetWidth > row.clientWidth) row.scrollLeft = on.offsetLeft + on.offsetWidth - row.clientWidth + 16;
+      var mark = function () { row.classList.toggle('is-cut', row.scrollLeft + row.clientWidth < row.scrollWidth - 2); };
+      mark();
+      row.addEventListener('scroll', mark, { passive: true });
+    });
   }
 
   function flashHtml() {
