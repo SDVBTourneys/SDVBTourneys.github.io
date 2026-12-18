@@ -505,8 +505,9 @@
   // The tiebreak rules, one tap away under the table instead of always shown.
   // Its open state survives the page being rebuilt by a refresh.
   function howTies() {
-    return '<details class="hub-how" data-how="ties"' + (state.howOpen ? ' open' : '') + '><summary>Tiebreaks</summary>' +
-      '<p>2 teams: head-to-head. 3 or more: point diff in their games. Still tied: host decides.</p></details>';
+    return '<details class="hub-how" data-how="ties"' + (state.howOpen ? ' open' : '') + '><summary>How ties are broken</summary>' +
+      '<p>Two teams: Head-to-Head<br>Three or more teams: Ranked by point differential among tied teams<br>' +
+      'Host settles any ties that the tie rules can\u2019t</p></details>';
   }
 
   // "Pool A · Court 1" with how far along it is on the right.
