@@ -164,6 +164,7 @@
       });
   }
 
+  var PULSE_MS = 4000; // two 2s pulses
   function refresh() {
     state.polls++;
     return loadAll().then(function (data) {
@@ -172,6 +173,9 @@
       state.updatedAt = new Date();
       var sig = JSON.stringify(data);
       var changed = sig !== state.sig;
+      // The live dot pulses briefly when new data arrives (not on the first
+      // load), then stays still.
+      if (changed && state.sig) state.pulseUntil = Date.now() + PULSE_MS;
       state.sig = sig;
       state.tournament = data.tournament;
       state.teams = data.teams;
@@ -1098,7 +1102,7 @@
         '<span class="hub-score">' + (scored ? score : '') + '</span></div>';
     };
     return '<div class="hub-tree-card' + (mine ? ' is-mine' : '') + (can ? ' is-open' : '') + (m.pending ? ' is-pending' : '') + '" data-mid="' + esc(m.id) + '"' + attrs + '>' +
-      '<div class="hub-tree-head"><span>#' + m.game_number + (m.court ? ' · Court ' + m.court : '') + '</span>' + mark + '</div>' +
+      '<div class="hub-tree-head"><span>#' + m.game_number + (m.court ? ' · <span class="hub-nowrap">Court ' + m.court + '</span>' : '') + '</span>' + mark + '</div>' +
       side(m.team_a, m.score_a, scored && m.score_a > m.score_b) +
       side(m.team_b, m.score_b, scored && m.score_b > m.score_a) + '</div>';
   }
@@ -1802,7 +1806,8 @@
     if (state.error) {
       return '<span class="hub-chip is-bad">' + esc(state.error) + ' <button type="button" data-act="refresh">Try again</button></span>';
     }
-    return '<span class="hub-chip"><span class="hub-live-dot" aria-hidden="true"></span>' + esc(updatedText()) + '</span>';
+    var pulse = state.pulseUntil && Date.now() < state.pulseUntil;
+    return '<span class="hub-chip"><span class="hub-live-dot' + (pulse ? ' is-pulse' : '') + '" aria-hidden="true"></span>' + esc(updatedText()) + '</span>';
   }
 
   function updatedText() {
