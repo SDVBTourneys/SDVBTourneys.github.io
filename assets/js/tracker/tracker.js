@@ -1320,8 +1320,12 @@
     return html + '</tbody></table>' + swissTieNotes();
   }
 
-  var SWISS_LEGEND = 'Teams that reach 3 wins play in the winners bracket; teams that reach 3 losses play in the losers bracket. ' +
-    'Ranked by wins, then opponent wins (Opp W: the total wins of every team you have played, also called Buchholz), then point difference.';
+  // How Swiss ranking works, folded like "How ties are broken".
+  function swissHow() {
+    return '<details class="hub-how" data-how="swiss"' + (state.howOpen ? ' open' : '') + '><summary>How Swiss ranking works</summary>' +
+      '<p>3 wins: winners bracket. 3 losses: losers bracket.<br>' +
+      'Ranked by wins, then Opp W (the total wins of every team you played), then point differential.</p></details>';
+  }
 
   // The round being played, court by court.
   function swissNow() {
@@ -1373,7 +1377,7 @@
       html += '<div class="hub-panel"><h3>' + title + '</h3>' + swissNow() + '</div>';
     }
     html += '<div class="hub-panel"><h3>Standings</h3>' + swissTable() +
-      pendingNote('swiss') + '<p class="hub-legend">' + SWISS_LEGEND + '</p>' +
+      pendingNote('swiss') + swissHow() +
       '<button type="button" class="hub-btn" data-act="tab" data-view="swiss">Swiss bracket</button></div>';
     return html;
   }
@@ -1382,7 +1386,7 @@
     var sw = D.swiss;
     var html = swissBracket();
     if (!sw.rounds.length) html += '<p class="hub-muted">Round 1 has not been drawn yet.</p>';
-    html += '<h3>Standings</h3>' + swissTable() + pendingNote('swiss') + '<p class="hub-legend">' + SWISS_LEGEND + '</p>';
+    html += '<h3>Standings</h3>' + swissTable() + pendingNote('swiss') + swissHow();
     if (sw.standings.needsManual) {
       html += '<div class="hub-notice"><span>Some teams are tied on every number. The host will decide their seeds.</span></div>';
     }
@@ -2158,9 +2162,17 @@
     return state.lastPool || 'A';
   }
 
-  function goTo(view) {
+  // fromHistory: the back or forward button brought us here, so don't add
+  // another history entry.
+  function goTo(view, fromHistory) {
     if (view === 'pools') view = isSwiss() ? 'swiss' : POOLS.indexOf(state.view) >= 0 ? state.view : defaultPool();
     if (view === state.view) return;
+    // Each hub page is its own history entry (same #hub address, the page
+    // kept in history.state), so Back steps through the hub, and a reloaded
+    // tab opens where it was.
+    if (!fromHistory && window.history && window.history.pushState) {
+      try { window.history.pushState({ hubView: view }, '', window.location.href); } catch (e) { /* not essential */ }
+    }
     if (POOLS.indexOf(view) >= 0) state.lastPool = view;
     var fromSec = sectionIndex(state.view);
     var toSec = sectionIndex(view);
@@ -2201,6 +2213,11 @@
       goTo(btn.getAttribute('data-view'));
       renderTabbar();
       var to = btn.getAttribute('data-scroll') && root.querySelector(btn.getAttribute('data-scroll'));
+      // Opening the Swiss tab: bring your latest game into view.
+      if (!to && state.view === 'swiss') {
+        var mineCards = root.querySelectorAll('.hub-sw .hub-tree-card.is-mine');
+        to = mineCards.length ? mineCards[mineCards.length - 1] : null;
+      }
       if (to) to.scrollIntoView({ block: 'center' });
     } else if (act === 'pool-menu') {
       setPoolMenu(!state.poolMenu);
@@ -2302,6 +2319,11 @@
     }
     loadQueue();
     takeCodeFromUrl();
+    var hs = window.history && window.history.state;
+    if (hs && hs.hubView) state.view = hs.hubView;
+    else if (window.history && window.history.replaceState) {
+      try { window.history.replaceState({ hubView: state.view }, '', window.location.href); } catch (e) { /* not essential */ }
+    }
     state.myTeam = lsGet(KEYS.team);
     state.loading = !state.tournament;
     render();
@@ -2332,6 +2354,15 @@
   }
 
   window.addEventListener('hashchange', onHash);
+  // Back / forward between hub pages.
+  window.addEventListener('popstate', function (ev) {
+    if (!state.open || window.location.hash !== '#hub') return;
+    var v = ev.state && ev.state.hubView;
+    if (!v) return;
+    state.poolMenu = false;
+    goTo(v, true);
+    renderTabbar();
+  });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', onHash);
   else onHash();
 
