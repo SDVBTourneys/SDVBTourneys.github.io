@@ -616,9 +616,14 @@
     var pc = D.playoffs ? D.playoffs.courts.filter(function (x) { return x.court === c; })[0] : null;
     return pc ? pc.queue : [];
   }
-  // "QF1", or "Losers QF1" where a court mixes both brackets.
+  // Spelled out for Home and the next-game card: "Quarterfinal 1", "Final",
+  // or "Losers semifinal 2" where a court mixes both brackets. The bracket
+  // cards keep the short codes (QF1).
   function bracketCode(id, withKind) {
-    return (withKind ? (id.charAt(0) === 'W' ? 'Winners ' : 'Losers ') : '') + gameShort(id);
+    var p = id.split('-');
+    var name = { R1: 'Round 1 game ' + p[2], QF: 'Quarterfinal ' + p[2], SF: 'Semifinal ' + p[2], F: 'Final' }[p[1]] || id;
+    if (!withKind) return name;
+    return (p[0] === 'W' ? 'Winners ' : 'Losers ') + name.charAt(0).toLowerCase() + name.slice(1);
   }
 
   // Pool games: "Game 1 · Pool A · Court 3". Playoffs: the round and court.
@@ -726,7 +731,14 @@
     return 'Out in the ' + bracket.toLowerCase().replace(' bracket', '') + ' ' + round + ': lost' + score + ' to ' + teamName(opp) + '.';
   }
 
+  // On Home the event code box comes after your next game: the code is only
+  // needed to enter a score, and the score pop-up asks for it too.
   function nextGameCard() {
+    var card = nextGameCore();
+    return state.view === 'home' ? card + unlockPanel() : card;
+  }
+
+  function nextGameCore() {
     if (!state.myTeam) {
       return state.view === 'home'
         ? '<p class="hub-muted hub-pick-hint">Playing today? <button type="button" class="hub-link" data-act="tab" data-view="team">Choose your team in My team</button> to see your next game.</p>'
@@ -972,7 +984,7 @@
     var tags = '';
     if (mine) tags += '<span class="hub-tag is-mine">Your game</span>';
     if (m.pending) tags += '<span class="hub-tag is-warn">Waiting to send</span>';
-    if (m.edit_count > 0) tags += '<span class="hub-tag">Edited</span>';
+    if (m.edit_count > 0) tags += '<span class="hub-tag">Score changed</span>';
     var act = '';
     var why = gv.teamA && gv.teamB ? entryBlock(gv) : 'Waiting on earlier games.';
     if (!why) {
@@ -1019,7 +1031,7 @@
     }
     var head = '#' + m.game_number + (tag ? ' · <span class="hub-sl-tag">' + tag + '</span>' : '');
     if (m.pending) head += ' <span class="hub-tag is-warn">Waiting to send</span>';
-    if (m.edit_count > 0) head += ' <span class="hub-tag">Edited</span>';
+    if (m.edit_count > 0) head += ' <span class="hub-tag">Score changed</span>';
     var label = (scored ? 'Edit score: ' : 'Enter score: ') + 'Game ' + m.game_number + ', ' + teamName(m.team_a) + ' vs ' + teamName(m.team_b);
     var attrs = can ? ' data-act="open" data-id="' + esc(m.id) + '" role="button" tabindex="0" aria-label="' + esc(label) + '"' : '';
     return '<div class="hub-sl' + (scored ? ' is-final' : '') + (can ? ' is-open' : '') + (m.pending ? ' is-pending' : '') + '" data-mid="' + esc(m.id) + '"' + attrs + '>' +
@@ -1120,7 +1132,7 @@
         var opp = flip ? m.team_a : m.team_b;
         var won = mine > theirs;
         var oppCls = 'hub-tb-opp' + (won ? ' is-lose' : ' is-win') + (state.myTeam && opp === state.myTeam ? ' is-me' : '');
-        var tags = (m.pending ? ' <span class="hub-tag is-warn">Waiting to send</span>' : '') + (m.edit_count > 0 ? ' <span class="hub-tag">Edited</span>' : '');
+        var tags = (m.pending ? ' <span class="hub-tag is-warn">Waiting to send</span>' : '') + (m.edit_count > 0 ? ' <span class="hub-tag">Score changed</span>' : '');
         var attrs = why ? '' : ' data-act="open" data-id="' + esc(m.id) + '" role="button" tabindex="0" aria-label="' +
           esc('Edit score: Game ' + m.game_number + ', ' + teamName(m.team_a) + ' vs ' + teamName(m.team_b)) + '"';
         html += '<div class="hub-tb-game' + (why ? '' : ' is-open') + (m.pending ? ' is-pending' : '') + '" data-mid="' + esc(m.id) + '"' + attrs + '>' +
@@ -1961,7 +1973,7 @@
         : '<p>No tournament is active right now. Check back soon!</p>');
       return;
     }
-    html += navHtml() + unlockPanel();
+    html += navHtml() + (state.view === 'home' ? '' : unlockPanel());
     var dir = state.anim.view;
     html += '<div class="hub-view' + (dir ? (dir > 0 ? ' is-enter-next' : ' is-enter-prev') : '') + '">';
     // A view left over from a tournament of the other format.
