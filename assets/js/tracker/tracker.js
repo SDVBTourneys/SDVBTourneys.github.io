@@ -510,8 +510,8 @@
       'Host settles any ties that the tie rules can\u2019t</p></details>';
   }
 
-  // A link that switches page. scrollTo: the id of an element to bring
-  // into view once the page is drawn.
+  // A link that switches page. scrollTo: a selector for an element to bring
+  // to the middle of the screen once the page is drawn.
   function viewLink(view, html, aria, scrollTo) {
     return '<button type="button" class="hub-link" data-act="tab" data-view="' + view + '"' +
       (scrollTo ? ' data-scroll="' + scrollTo + '"' : '') + (aria ? ' aria-label="' + esc(aria) + '"' : '') + '>' + html + '</button>';
@@ -1312,7 +1312,7 @@
     var sw = D.swiss;
     var html = swissBracket();
     if (!sw.rounds.length) html += '<p class="hub-muted">Round 1 has not been drawn yet.</p>';
-    html += '<h3 id="hub-swiss-standings">Standings</h3>' + swissTable() + pendingNote('swiss') + '<p class="hub-legend">' + SWISS_LEGEND + '</p>';
+    html += '<h3>Standings</h3>' + swissTable() + pendingNote('swiss') + '<p class="hub-legend">' + SWISS_LEGEND + '</p>';
     if (sw.standings.needsManual) {
       html += '<div class="hub-notice"><span>Some teams are tied on every number. The host will decide their seeds.</span></div>';
     }
@@ -1484,7 +1484,7 @@
       '<dl class="hub-me-stats">' +
         (isSwiss() ? '' : '<div><dt>Pool</dt><dd>' + viewLink(team.pool, esc(team.pool), 'Pool ' + team.pool + ': open the pool') + '</dd></div>') +
         (row ? '<div><dt>Place</dt><dd>' + (isSwiss()
-          ? viewLink('swiss', '#' + row.rank, 'Place ' + row.rank + ': open the standings', 'hub-swiss-standings')
+          ? viewLink('swiss', '#' + row.rank, 'Place ' + row.rank + ': open the standings', '.hub-swiss-table tr.is-mine')
           : viewLink(team.pool, '#' + row.rank, 'Place ' + row.rank + ': open Pool ' + team.pool)) + '</dd></div>' +
           '<div><dt>Record</dt><dd>' + record(row) + '</dd></div>' +
           (isSwiss() ? '<div><dt>Opp W</dt><dd>' + row.buchholz + '</dd></div>' : '') +
@@ -2124,8 +2124,8 @@
       state.poolMenu = false;
       goTo(btn.getAttribute('data-view'));
       renderTabbar();
-      var to = btn.getAttribute('data-scroll') && document.getElementById(btn.getAttribute('data-scroll'));
-      if (to) to.scrollIntoView({ block: 'start' });
+      var to = btn.getAttribute('data-scroll') && root.querySelector(btn.getAttribute('data-scroll'));
+      if (to) to.scrollIntoView({ block: 'center' });
     } else if (act === 'pool-menu') {
       setPoolMenu(!state.poolMenu);
     } else if (act === 'open') {
