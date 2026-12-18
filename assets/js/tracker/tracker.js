@@ -676,7 +676,30 @@
       });
     });
     if (waiting) return 'Your next bracket game is set once the game before it finishes.';
-    return 'Your team has no more games.';
+    return bracketOutcome(teamId) || 'Your team has no more games.';
+  }
+
+  // How a team's bracket run ended, once it has no games left: "Out in the
+  // losers quarterfinal: lost 16-21 to X." or "Winners bracket champions."
+  function bracketOutcome(teamId) {
+    var last = null;
+    ['winners', 'losers'].forEach(function (kind) {
+      (D.bracketGames[kind] || []).forEach(function (g) {
+        if (g.winner && (g.teamA === teamId || g.teamB === teamId)) last = { g: g, kind: kind };
+      });
+    });
+    if (!last) return '';
+    var g = last.g;
+    var bracket = last.kind === 'winners' ? 'Winners bracket' : 'Losers bracket';
+    if (g.winner === teamId) return bracket + ' champions.';
+    var opp = g.teamA === teamId ? g.teamB : g.teamA;
+    var mine = g.teamA === teamId ? g.scoreA : g.scoreB;
+    var theirs = g.teamA === teamId ? g.scoreB : g.scoreA;
+    var score = mine !== null && theirs !== null ? ' ' + mine + '\u2013' + theirs : '';
+    var r = g.id.split('-')[1];
+    if (r === 'F') return bracket + ' runners-up: lost the final' + score + ' to ' + teamName(opp) + '.';
+    var round = { R1: 'first round', QF: 'quarterfinal', SF: 'semifinal' }[r] || 'bracket';
+    return 'Out in the ' + bracket.toLowerCase().replace(' bracket', '') + ' ' + round + ': lost' + score + ' to ' + teamName(opp) + '.';
   }
 
   function nextGameCard() {
@@ -686,11 +709,13 @@
         : '';
     }
     var gv = nextGameFor(state.myTeam);
-    var html = '<div class="hub-panel hub-next"><h3>Your next game</h3>';
     if (!gv) {
-      html += '<p>' + esc(noNextGameText(state.myTeam)) + '</p></div>';
-      return html;
+      // Out of games: once the bracket run is over, say how it ended.
+      var done = state.tournament.pools_finalized && D.seeds && D.seeds.ready && bracketOutcome(state.myTeam);
+      return '<div class="hub-panel hub-next"><h3>' + (done ? 'Your result' : 'Your next game') + '</h3>' +
+        '<p>' + esc(noNextGameText(state.myTeam)) + '</p></div>';
     }
+    var html = '<div class="hub-panel hub-next"><h3>Your next game</h3>';
     var opp = gv.teamA === state.myTeam ? gv.teamB : gv.teamA;
     var why = gv.teamA && gv.teamB ? entryBlock(gv) : 'Waiting on earlier games.';
     var q = queueLine(gv);
@@ -863,6 +888,30 @@
   }
 
   function renderPlayoffsHome() {
+    var html = bracketHomeTop();
+    // Each pool on one line: its top three, linking to the full table.
+    html += '<h4 class="hub-other-label">Pool results</h4><div class="hub-pool-lines">';
+    POOLS.forEach(function (p) {
+      var st = D.standings[p];
+      html += resultLine(p, 'Pool ' + p + (st.complete ? ' · final' : ''), st.rows.slice(0, 3));
+    });
+    return html + '</div>';
+  }
+
+  // One results line: a heading, the top three, and a link to the table.
+  function resultLine(view, head, rows) {
+    var top = rows.map(function (r) {
+      var me = state.myTeam && r.teamId === state.myTeam;
+      return '<span class="hub-pool-line-team' + (r.rank === 1 ? ' is-first' : '') + (me ? ' is-me' : '') + '">' + r.rank + ' ' + esc(teamName(r.teamId)) + '</span>';
+    }).join(' <span class="hub-muted">·</span> ');
+    return '<button type="button" class="hub-pool-line" data-act="tab" data-view="' + view + '">' +
+      '<span class="hub-pool-line-head"><span>' + head + '</span><span class="hub-pool-line-go">Table</span></span>' +
+      '<span class="hub-pool-line-top">' + top + '</span></button>';
+  }
+
+  // Home once the brackets are set (pools or Swiss): champions, your next
+  // game, the bracket games ready to play, and a link to the brackets.
+  function bracketHomeTop() {
     var html = champions() + nextGameCard();
     var ready = { winners: [], losers: [] };
     var count = 0;
@@ -879,20 +928,7 @@
         ready[k[0]].forEach(function (g) { html += bracketLine(g); });
       });
     }
-    html += '<div class="hub-panel hub-to-brackets"><button type="button" class="hub-btn" data-act="tab" data-view="brackets">Full brackets</button></div>';
-    // Each pool on one line: its top three, linking to the full table.
-    html += '<h4 class="hub-other-label">Pool results</h4><div class="hub-pool-lines">';
-    POOLS.forEach(function (p) {
-      var st = D.standings[p];
-      var top = st.rows.slice(0, 3).map(function (r) {
-        var me = state.myTeam && r.teamId === state.myTeam;
-        return '<span class="hub-pool-line-team' + (r.rank === 1 ? ' is-first' : '') + (me ? ' is-me' : '') + '">' + r.rank + ' ' + esc(teamName(r.teamId)) + '</span>';
-      }).join(' <span class="hub-muted">·</span> ');
-      html += '<button type="button" class="hub-pool-line" data-act="tab" data-view="' + p + '">' +
-        '<span class="hub-pool-line-head"><span>Pool ' + p + (st.complete ? ' · final' : '') + '</span><span class="hub-pool-line-go">Table</span></span>' +
-        '<span class="hub-pool-line-top">' + top + '</span></button>';
-    });
-    return html + '</div>';
+    return html + '<div class="hub-panel hub-to-brackets"><button type="button" class="hub-btn" data-act="tab" data-view="brackets">Full brackets</button></div>';
   }
 
   // One game as a compact card: number, both teams with scores, one action.
@@ -1266,7 +1302,7 @@
     var cur = sw.rounds[sw.rounds.length - 1];
     var played = cur.games.filter(hasScore).length;
     var html = '<p class="hub-muted">' + played + ' of ' + cur.games.length + ' games played</p>';
-    if (sw.finished) return html + '<div class="hub-court is-done">The Swiss rounds are done.</div>';
+    if (sw.finished) return html + '<div class="hub-court is-done">The brackets are set once the host finalizes the Swiss rounds.</div>';
     if (sw.currentDone) return html + '<div class="hub-court is-done">Round ' + sw.currentRound + ' is done. The host draws round ' + sw.nextRound + ' next.</div>';
     // On now: the first unscored game on each court. Every line is a game in
     // progress, so they all get the "now" look (is-all-now).
@@ -1298,9 +1334,15 @@
 
   function renderSwissHome() {
     var sw = D.swiss;
+    if (state.tournament.pools_finalized && D.seeds && D.seeds.ready) {
+      // Brackets are set: lead with the live games, Swiss on one line.
+      return bracketHomeTop() + '<h4 class="hub-other-label">Swiss results</h4><div class="hub-pool-lines">' +
+        resultLine('swiss', 'Swiss rounds · final', sw.standings.rows.slice(0, 3)) + '</div>';
+    }
     var html = champions() + nextGameCard();
     if (sw.currentRound && !state.tournament.pools_finalized) {
-      html += '<div class="hub-panel"><h3>Round ' + sw.currentRound + ' · On court now</h3>' + swissNow() + '</div>';
+      var title = sw.finished ? 'Swiss rounds · Done' : 'Round ' + sw.currentRound + (sw.currentDone ? ' · Done' : ' · On court now');
+      html += '<div class="hub-panel"><h3>' + title + '</h3>' + swissNow() + '</div>';
     }
     html += '<div class="hub-panel"><h3>Standings</h3>' + swissTable() +
       pendingNote('swiss') + '<p class="hub-legend">' + SWISS_LEGEND + '</p>' +
@@ -1493,7 +1535,7 @@
       '<p class="hub-change-team">Not you? <button type="button" class="hub-link" data-act="picker-open">Change team</button></p></div>';
     html += nextGameCard();
     if (isSwiss()) {
-      if (row && row.status !== 'alive') {
+      if (row && row.status !== 'alive' && !state.tournament.pools_finalized) {
         html += '<p class="hub-legend">' + (row.status === 'winners' ? 'Reached 3 wins: plays in the winners bracket.' : 'Reached 3 losses: plays in the losers bracket.') + '</p>';
       }
       html += '<h3>Swiss games</h3><div class="hub-games">';
@@ -1620,13 +1662,17 @@
     var a = esc(e.nameA);
     var b = esc(e.nameB);
     var label = gv.row.stage === 'pool' || gv.row.stage === 'swiss' ? nextGameLabel(gv) : gameTitle(gv.bracketId);
-    ensureModal().innerHTML = '<div class="hub-modal-card" id="hub-entry">' +
+    // Your team's name is orange, and the pop-up's accents follow: orange on
+    // your game, blue (the app's colour) on anyone else's.
+    var meA = !!state.myTeam && gv.teamA === state.myTeam, meB = !!state.myTeam && gv.teamB === state.myTeam;
+    var you = '<span class="hub-sr"> (your team)</span>';
+    ensureModal().innerHTML = '<div class="hub-modal-card' + (meA || meB ? ' is-mine' : '') + '" id="hub-entry">' +
       '<button type="button" class="hub-modal-close" data-act="cancel" aria-label="Close"><span class="fa fa-times" aria-hidden="true"></span></button>' +
       '<h3 id="hub-modal-title">' + (gv.scoreA !== null ? 'Edit score' : 'Enter score') + '</h3>' +
       '<p class="hub-muted hub-modal-sub">' + esc(label) + '</p>' +
       '<div class="hub-entry-scores">' +
-        '<label><span class="hub-name">' + a + '</span><input id="hub-sa" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" value="' + esc(e.a) + '"></label>' +
-        '<label><span class="hub-name">' + b + '</span><input id="hub-sb" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" value="' + esc(e.b) + '"></label>' +
+        '<label><span class="hub-name' + (meA ? ' is-me' : '') + '">' + a + (meA ? you : '') + '</span><input id="hub-sa" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" value="' + esc(e.a) + '"></label>' +
+        '<label><span class="hub-name' + (meB ? ' is-me' : '') + '">' + b + (meB ? you : '') + '</span><input id="hub-sb" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" value="' + esc(e.b) + '"></label>' +
       '</div>' +
       '<p class="hub-entry-rule">To 21. Overtime ends at a 2-point lead (23-21). Forfeit: 21-0.</p>' +
       (e.needCode ? '<input id="hub-code" class="hub-code" type="text" autocomplete="off" autocapitalize="characters" placeholder="Event code" aria-label="Event code" value="' + esc(e.code) + '">' : '') +
@@ -2183,6 +2229,12 @@
     e.message = '';
     if (id !== 'hub-code') e.checked = false; // typing again: hold errors again
     updateEntryUI();
+    // Phone number pads have no Return key: after two digits in the first
+    // box, go on to the second (only while it is still empty).
+    if (id === 'hub-sa' && /^\d{2}$/.test(e.a) && !e.b) {
+      var sb = document.getElementById('hub-sb');
+      if (sb) sb.focus();
+    }
   }
 
   function onKeydown(ev) {
