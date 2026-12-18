@@ -1379,6 +1379,44 @@
     return html + '</tbody></table>' + swissTieNotes();
   }
 
+  // Swiss standings on Home: one list split by record ("2–0", "1–1", ...),
+  // with the teams already through as "Winners bracket" and "Losers bracket".
+  // Each row: rank, team, then Opp W and point difference in grey.
+  function swissGroups() {
+    var st = D.swiss.standings;
+    if (!st.rows.length) return '<p class="hub-muted">The teams have not been set up yet.</p>';
+    var groups = [];
+    var byKey = {};
+    st.rows.forEach(function (r) {
+      var key = r.status === 'alive' ? r.w + '\u2013' + r.l : r.status;
+      if (!byKey[key]) {
+        byKey[key] = { key: key, status: r.status, w: r.w, l: r.l, rows: [] };
+        groups.push(byKey[key]);
+      }
+      byKey[key].rows.push(r);
+    });
+    var place = function (g) {
+      return g.status === 'winners' ? -1e3 : g.status === 'losers' ? 1e3 : -(g.w * 10 - g.l);
+    };
+    groups.sort(function (a, b) { return place(a) - place(b); });
+    var TITLE = { winners: 'Winners bracket', losers: 'Losers bracket' };
+    var html = '<div class="hub-sg">';
+    groups.forEach(function (g) {
+      var out = g.status !== 'alive';
+      html += '<h4 class="hub-sg-head"><span>' + (TITLE[g.status] || g.key) + '</span><span class="hub-sg-count">' +
+        g.rows.length + (g.rows.length === 1 ? ' team' : ' teams') + '</span></h4><ol class="hub-sg-list">';
+      g.rows.forEach(function (r) {
+        var me = state.myTeam && r.teamId === state.myTeam;
+        html += '<li class="hub-sg-row"><span class="hub-sg-rank">' + r.rank + '</span>' +
+          '<span class="hub-sg-team' + (me ? ' is-me' : '') + '">' + esc(teamName(r.teamId)) + '</span>' +
+          '<span class="hub-sg-nums">' + (out ? record(r) + ' · ' : '') +
+          '<abbr title="Opponent wins: the total wins of every team you have played">Opp</abbr> ' + r.buchholz + ' · ' + signed(r.diff) + '</span></li>';
+      });
+      html += '</ol>';
+    });
+    return html + '</div>' + swissTieNotes();
+  }
+
   // How Swiss ranking works, folded like "How ties are broken".
   function swissHow() {
     return '<details class="hub-how" data-how="swiss"' + (state.howOpen ? ' open' : '') + '><summary>How Swiss ranking works</summary>' +
@@ -1435,7 +1473,7 @@
       var title = sw.finished ? 'Swiss rounds · Done' : 'Round ' + sw.currentRound + (sw.currentDone ? ' · Done' : ' · On court now');
       html += '<div class="hub-panel"><h3>' + title + '</h3>' + swissNow() + '</div>';
     }
-    html += '<div class="hub-panel"><h3>Standings</h3>' + swissTable() +
+    html += '<div class="hub-panel"><h3>Standings</h3>' + swissGroups() +
       pendingNote('swiss') + swissHow() +
       '<button type="button" class="hub-btn" data-act="tab" data-view="swiss">Swiss bracket</button></div>';
     return html;
