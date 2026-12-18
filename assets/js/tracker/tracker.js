@@ -547,18 +547,25 @@
   }
 
   // withHow: add the "How ties are broken" link (once per page).
+  // Before the pool's first score the order is only the seeding, so it gets
+  // no ranks and no bracket line.
+  function poolStarted(p) {
+    return (D.poolMatches[p] || []).some(hasScore);
+  }
+
   function standingsTable(p, withHow) {
     var st = D.standings[p];
     if (!st.rows.length) return '<p class="hub-muted">Teams for this pool have not been set up yet.</p>';
+    var started = poolStarted(p);
     var html = '<table class="hub-table"><thead><tr><th>#</th><th>Team</th><th class="num">W-L</th><th class="num">Diff</th></tr></thead><tbody>';
     st.rows.forEach(function (r) {
-      var cls = (r.rank <= 3 ? 'hub-adv-w' : 'hub-adv-l') + (r.teamId === state.myTeam ? ' is-mine' : '');
+      var cls = (!started ? '' : r.rank <= 3 ? 'hub-adv-w' : 'hub-adv-l') + (r.teamId === state.myTeam ? ' is-mine' : '');
       // The dashed line says what it means: top 3 to the winners bracket.
-      if (r.rank === 4) {
+      if (started && r.rank === 4) {
         html += '<tr class="hub-cut-row"><td colspan="4"><span class="hub-cut-in"><span>\u2191 Winners bracket</span>' +
           '<span>Losers bracket \u2193</span></span></td></tr>';
       }
-      html += '<tr class="' + cls + '"><td>' + r.rank + '</td><td class="hub-team">' + esc(teamName(r.teamId)) + '</td><td class="num">' + record(r) + '</td><td class="num">' +
+      html += '<tr class="' + cls + '"><td>' + (started ? r.rank : '\u2013') + '</td><td class="hub-team">' + esc(teamName(r.teamId)) + '</td><td class="num">' + record(r) + '</td><td class="num">' +
         signed(r.diff) + '</td></tr>';
     });
     html += '</tbody></table>' + poolTieNotes(p) + pendingNote('pool', p);
@@ -893,8 +900,12 @@
   }
 
   function allPools() {
-    var depth = 0;
-    POOLS.forEach(function (p) { depth = Math.max(depth, D.standings[p].rows.length); });
+    var depth = 0, started = {}, anyStarted = false;
+    POOLS.forEach(function (p) {
+      depth = Math.max(depth, D.standings[p].rows.length);
+      started[p] = poolStarted(p);
+      anyStarted = anyStarted || started[p];
+    });
     var html = '<h4 class="hub-other-label hub-ap-label">All pools</h4>' +
       '<table class="hub-ap"><thead><tr><th scope="col"><span class="hub-sr">Place</span></th>';
     POOLS.forEach(function (p) {
@@ -910,13 +921,16 @@
     html += '</tr></thead><tbody>';
     for (var i = 0; i < depth; i++) {
       // The dashed rule under 3rd place: top 3 go to the winners bracket.
-      html += '<tr' + (i === 2 ? ' class="hub-ap-cut"' : '') + '><th scope="row">' + (i + 1) + '</th>';
+      // A pool with no scores yet has no places: no record, no cut line.
+      var cut = i === 2 ? ' class="hub-ap-cut"' : '';
+      html += '<tr><th scope="row"' + (anyStarted ? cut : '') + '>' + (anyStarted ? i + 1 : '\u2013') + '</th>';
       POOLS.forEach(function (p) {
         var r = D.standings[p].rows[i];
-        if (!r) { html += '<td></td>'; return; }
+        var c = started[p] ? cut : '';
+        if (!r) { html += '<td' + c + '></td>'; return; }
         var me = state.myTeam && r.teamId === state.myTeam;
-        html += '<td><span class="hub-ap-team' + (me ? ' is-me' : '') + '">' + stackedName(r.teamId) + '</span>' +
-          '<span class="hub-ap-rec">' + record(r) + ' · ' + signed(r.diff) + '</span></td>';
+        html += '<td' + c + '><span class="hub-ap-team' + (me ? ' is-me' : '') + '">' + stackedName(r.teamId) + '</span>' +
+          (started[p] ? '<span class="hub-ap-rec">' + record(r) + ' · ' + signed(r.diff) + '</span>' : '') + '</td>';
       });
       html += '</tr>';
     }
