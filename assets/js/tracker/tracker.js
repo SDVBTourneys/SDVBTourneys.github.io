@@ -446,11 +446,11 @@
     if (how === 'head-to-head' && ids.length === 2) {
       var m = gameBetween(ids[0], ids[1], games);
       var hi = m ? Math.max(m.score_a, m.score_b) : '', lo = m ? Math.min(m.score_a, m.score_b) : '';
-      return tieName(ids[0]) + ' beat ' + tieName(ids[1]) + (m ? ' ' + hi + '\u2013' + lo : '') + ', so ranks higher.';
+      return tieName(ids[0]) + ' beat ' + tieName(ids[1]) + (m ? ' ' + hi + '\u2013' + lo : '') + '.';
     }
-    if (how === 'manual') return 'The host set the order: ' + ids.map(tieName).join(', then ') + '.';
-    if (how === 'unresolved') return listNames(ids) + ' are level on every rule. The host will decide.';
-    return listNames(ids) + ' are ordered by points in the games among them.';
+    if (how === 'manual') return 'Host decided: ' + ids.map(tieName).join(', then ') + '.';
+    if (how === 'unresolved') return listNames(ids) + ' still tied. Host decides.';
+    return listNames(ids) + ': point diff in their games.';
   }
   function runs(rows, key) {
     var out = [];
@@ -460,7 +460,6 @@
     });
     return out;
   }
-  var COUNT_WORDS = ['', '', 'two', 'three', 'four', 'five'];
 
   function poolTieNotes(p) {
     var st = D.standings[p];
@@ -473,11 +472,11 @@
       if (grp.length === 2 || grp[0].tiePoints === null) {
         text += settledBy(grp, games);
       } else {
-        text += 'Ranked by points in the games among the ' + (COUNT_WORDS[grp.length] || grp.length) + ' teams: ' +
+        text += 'Point diff in their games: ' +
           grp.map(function (r) { return tieName(r.teamId) + ' ' + signed(r.tiePoints); }).join(', ') + '.';
         runs(grp, function (r) { return r.tiePoints; }).forEach(function (sub) {
           if (sub.length < 2) return;
-          text += ' ' + (sub.length === grp.length ? 'All level on those points: ' : 'Level on those points: ') + settledBy(sub, games);
+          text += ' ' + settledBy(sub, games);
         });
       }
       html += '<p class="hub-legend hub-tie">' + text + '</p>';
@@ -507,8 +506,8 @@
   // Its open state survives the page being rebuilt by a refresh.
   function howTies() {
     return '<details class="hub-how" data-how="ties"' + (state.howOpen ? ' open' : '') + '><summary>How ties are broken</summary>' +
-      '<p>Teams are ranked by record. With the same record, two teams go by their game against each other; ' +
-      'three or more go by points in the games among them. The host settles any tie the rules can\'t.</p></details>';
+      '<p>Two teams: Head-to-Head<br>Three or more teams: Ranked by point differential among tied teams<br>' +
+      'Host settles any ties that the tie rules can\u2019t</p></details>';
   }
 
   // "Pool A · Court 1" with how far along it is on the right.
@@ -1984,12 +1983,14 @@
   // far along it is.
   function poolMenuHtml() {
     var html = '<div class="hub-pool-menu" id="hub-pool-menu" role="group" aria-label="Pools">';
+    var team = state.myTeam && D.teamById[state.myTeam];
     POOLS.forEach(function (p) {
-      var on = state.view === p;
+      var on = state.view === p, mine = !!team && team.pool === p;
       var ms = D.poolMatches[p] || [];
       var court = (ms[0] && ms[0].court) || POOLS.indexOf(p) + 1;
       html += '<button type="button" class="hub-pool-menu-item' + (on ? ' is-active' : '') + '" data-act="tab" data-view="' + p + '"' +
-        (on ? ' aria-current="page"' : '') + '><span class="hub-pool-menu-name">Pool ' + p + '</span> ' +
+        (on ? ' aria-current="page"' : '') + '><span class="hub-pool-menu-name' + (mine ? ' is-mine' : '') + '">Pool ' + p +
+        (mine ? '<span class="hub-sr"> (your pool)</span>' : '') + '</span> ' +
         '<span class="hub-pool-menu-info">Court ' + court + ' · ' + ms.filter(hasScore).length + ' of ' + ms.length + ' played</span></button>';
     });
     return html + '</div>';

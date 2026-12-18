@@ -630,7 +630,11 @@ html.hub-modal-open .hub-toast { visibility: hidden; }
 .hub-tabbar button.hub-pool-menu-item:last-child { border-bottom: 0; }
 .hub-pool-menu-name { font-size: 0.8em; font-weight: 600; letter-spacing: 0.2em; text-transform: uppercase; }
 .hub-pool-menu-info { font-size: 0.85em; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--mute); }
-.hub-tabbar button.hub-pool-menu-item.is-active .hub-pool-menu-name { color: var(--sys); }
+/* The pool on screen is underlined in blue; your own pool's name is orange. */
+.hub-tabbar button.hub-pool-menu-item.is-active .hub-pool-menu-name {
+  text-decoration: underline; text-decoration-color: var(--sys); text-decoration-thickness: 2px; text-underline-offset: 0.45em;
+}
+.hub-tabbar .hub-pool-menu-name.is-mine { color: var(--acc); }
 @media (prefers-reduced-motion: reduce) { .hub-pool-menu { animation: none; } }
 
 /* ---------------------------------------------------------------------
