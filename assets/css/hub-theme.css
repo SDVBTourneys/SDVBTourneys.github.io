@@ -748,6 +748,8 @@ html.hub-modal-open .hub-toast { visibility: hidden; }
   display: flex; justify-content: space-between; gap: 1em;
   font-size: max(12px, 0.68em); font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--mute);
 }
+.hub-cut-in .hub-cut-if { font-weight: 400; letter-spacing: 0; text-transform: none; font-size: max(12px, 1.12em); }
+.hub-cut-in > span { white-space: nowrap; }
 .hub h3.hub-pool-h3 span { white-space: nowrap; }
 .hub details.hub-how { margin: 0.4em 0 0; }
 .hub details.hub-how summary {

@@ -565,8 +565,7 @@
         (started && next && next.rank === 4 ? ' hub-pre-cut' : '');
       // The dashed line says what it means: top 3 to the winners bracket.
       if (started && r.rank === 4) {
-        html += '<tr class="hub-cut-row"><td colspan="4"><span class="hub-cut-in"><span>\u2191 Winners bracket</span>' +
-          '<span>Losers bracket \u2193</span></span></td></tr>';
+        html += '<tr class="hub-cut-row"><td colspan="4">' + cutLabel(!st.complete) + '</td></tr>';
       }
       html += '<tr class="' + cls + '"><td>' + (started ? r.rank : '\u2013') + '</td><td class="hub-team">' + esc(teamName(r.teamId)) + '</td><td class="num">' + record(r) + '</td><td class="num">' +
         signed(r.diff) + '</td></tr>';
@@ -910,8 +909,16 @@
     }
     html += '</tr>';
     if (!on[0]) return html;
-    return html + '<tr class="hub-ap-cutlabel"><td colspan="' + on.length + '"><span class="hub-cut-in"><span>\u2191 Winners bracket</span>' +
-      '<span>Losers bracket \u2193</span></span></td></tr>';
+    var playing = POOLS.some(function (p) { return poolStarted(p) && !D.standings[p].complete; });
+    return html + '<tr class="hub-ap-cutlabel"><td colspan="' + on.length + '">' + cutLabel(playing) + '</td></tr>';
+  }
+
+  // The label under the dashed cut line. While games are still to play it's a
+  // projection, so it says so: "If pools ended now", then short labels.
+  function cutLabel(projected) {
+    if (projected) return '<span class="hub-cut-in"><span class="hub-cut-if">If pools ended now</span>' +
+      '<span>\u2191 Winners \u00b7 Losers \u2193</span></span>';
+    return '<span class="hub-cut-in"><span>\u2191 Winners bracket</span><span>Losers bracket \u2193</span></span>';
   }
 
   function allPools() {
