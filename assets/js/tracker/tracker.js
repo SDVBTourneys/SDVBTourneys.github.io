@@ -227,6 +227,8 @@
   var toastEl = null;
   var toastTimer = null;
   var TOAST_MS = 4500;
+  var TOAST_EDIT_MS = 7000; // longer when it offers Edit, to leave time to tap it
+  var toastAction = null;
 
   function announce(text) {
     if (!liveEl) {
@@ -243,21 +245,32 @@
 
   function hideToast() {
     clearTimeout(toastTimer);
+    toastAction = null;
     if (toastEl) toastEl.classList.remove('is-on');
   }
 
-  function toast(label, detail) {
+  // editId: a game the line offers to reopen, when it can still be edited.
+  function toast(label, detail, editId) {
+    if (editId) {
+      var em = D && D.matchById[editId];
+      var egv = em && gameView(em);
+      if (!egv || entryBlock(egv)) editId = null;
+    }
     if (!toastEl) {
       toastEl = document.createElement('div');
       toastEl.className = 'hub hub-toast';
       document.body.appendChild(toastEl);
       toastEl.addEventListener('click', function (ev) {
         ev.stopPropagation(); // the template closes the hub on outside clicks
+        var run = toastAction;
         hideToast();
+        if (run && ev.target.closest && ev.target.closest('.hub-toast-act')) run();
       });
     }
+    toastAction = editId ? function () { openEntry(editId); } : null;
     toastEl.innerHTML = '<span class="fa fa-check" aria-hidden="true"></span>' +
-      '<span><b>' + esc(label) + '</b>' + (detail ? ' ' + esc(detail) : '') + '</span>';
+      '<span class="hub-toast-text"><b>' + esc(label) + '</b>' + (detail ? ' ' + esc(detail) : '') + '</span>' +
+      (editId ? '<button type="button" class="hub-toast-act">Edit</button>' : '');
     // Sit just above the phone tab bar when it shows.
     var bottom = 16;
     if (tabbar && !tabbar.hidden) bottom = Math.max(bottom, window.innerHeight - tabbar.getBoundingClientRect().top + 10);
@@ -267,7 +280,7 @@
     toastEl.classList.add('is-on');
     announce(label + (detail ? ' ' + detail : ''));
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(hideToast, TOAST_MS);
+    toastTimer = setTimeout(hideToast, editId ? TOAST_EDIT_MS : TOAST_MS);
   }
 
   // "Homer & Marge win 21–16" for a score, or '' if the game isn't known.
@@ -346,7 +359,7 @@
       // Once nothing is waiting, the "No signal" notice is out of date.
       if (sent.length && !state.queue.length) state.notices = state.notices.filter(function (n) { return n.kind !== 'queued'; });
       if (!state.entry) render(); else updateChip();
-      if (sent.length === 1) toast('Sent.', resultLine(sent[0].matchId, sent[0].a, sent[0].b) || 'Your waiting score is saved.');
+      if (sent.length === 1) toast('Sent.', resultLine(sent[0].matchId, sent[0].a, sent[0].b) || 'Your waiting score is saved.', sent[0].matchId);
       else if (sent.length > 1) toast('Sent.', sent.length + ' waiting scores are saved.');
     });
   }
@@ -426,6 +439,18 @@
   }
   var SAME_RECORD_RULE = 'Same record: two teams go by head-to-head, three or more by points in the games among them.';
 
+  // A score waiting to send counts on this phone only. Say so under any
+  // table it changes, so nobody reads it as settled.
+  function pendingNote(stage, pool) {
+    var n = state.queue.filter(function (it) {
+      var m = D.matchById[it.matchId];
+      return m && m.stage === stage && (!pool || m.pool === pool);
+    }).length;
+    if (!n) return '';
+    return '<div class="hub-legend hub-pending">' + (n === 1 ? 'Includes a score not sent yet.' : 'Includes ' + n + ' scores not sent yet.') +
+      ' Other phones see ' + (n === 1 ? 'it' : 'them') + ' once ' + (n === 1 ? 'it sends' : 'they send') + '.</div>';
+  }
+
   function standingsTable(p) {
     var st = D.standings[p];
     if (!st.rows.length) return '<p class="hub-muted">Teams for this pool have not been set up yet.</p>';
@@ -443,7 +468,7 @@
     // While provisional there are no per-team tiebreak notes, so say the rule
     // once when it is what orders some rows.
     if (!st.complete && played && hasSameRecord(st.rows)) html += '<div class="hub-legend hub-rule">' + SAME_RECORD_RULE + '</div>';
-    return html;
+    return html + pendingNote('pool', p);
   }
 
   function banner() {
@@ -1174,7 +1199,7 @@
       html += '<div class="hub-panel"><h3>Round ' + sw.currentRound + ' · On court now</h3>' + swissNow() + '</div>';
     }
     html += '<div class="hub-panel"><h3>Standings</h3>' + swissTable() +
-      '<p class="hub-legend">' + SWISS_LEGEND + '</p>' +
+      pendingNote('swiss') + '<p class="hub-legend">' + SWISS_LEGEND + '</p>' +
       '<button type="button" class="hub-btn" data-act="tab" data-view="swiss">Swiss bracket</button></div>';
     return html;
   }
@@ -1183,7 +1208,7 @@
     var sw = D.swiss;
     var html = swissBracket();
     if (!sw.rounds.length) html += '<p class="hub-muted">Round 1 has not been drawn yet.</p>';
-    html += '<h3>Standings</h3>' + swissTable() + '<p class="hub-legend">' + SWISS_LEGEND + '</p>';
+    html += '<h3>Standings</h3>' + swissTable() + pendingNote('swiss') + '<p class="hub-legend">' + SWISS_LEGEND + '</p>';
     if (sw.standings.needsManual) {
       html += '<div class="hub-notice"><span>Some teams are tied on every number. The host will decide their seeds.</span></div>';
     }
@@ -1490,7 +1515,7 @@
       (e.needCode ? '<input id="hub-code" class="hub-code" type="text" autocomplete="off" autocapitalize="characters" placeholder="Event code" aria-label="Event code" value="' + esc(e.code) + '">' : '') +
       '<div class="hub-entry-msg" id="hub-entry-msg" aria-live="polite"></div>' +
       '<div class="hub-entry-actions">' +
-        '<button type="button" class="hub-btn hub-btn-score hub-btn-wide" id="hub-save" data-act="save">Save score</button>' +
+        '<button type="button" class="hub-btn hub-btn-score hub-btn-wide" id="hub-save" data-act="save" aria-describedby="hub-entry-msg">Save score</button>' +
         '<button type="button" class="hub-btn hub-btn-wide" data-act="cancel">Cancel</button>' +
       '</div></div>';
     modal.hidden = false;
@@ -1523,11 +1548,15 @@
         // A one-digit box may still be mid-typing (the "2" of 23-21), so
         // hold the error until both have two digits, a box is left, or Save.
         else if (e.checked || (e.a.trim().length > 1 && e.b.trim().length > 1)) { text = r.reason; cls = 'is-bad'; }
+        // Held back while typing (the reason may be about a half-typed
+        // number), so say quietly why Save is off without calling it wrong.
+        else { text = 'Save turns on once the score is a finished game.'; cls = 'is-hint'; }
       }
     }
+    var codeOk = !e.needCode || e.code.trim().length > 0;
+    if (valid && !codeOk && !e.message) text += '. Enter the event code to save.';
     msg.textContent = text;
     msg.className = 'hub-entry-msg ' + cls;
-    var codeOk = !e.needCode || e.code.trim().length > 0;
     save.disabled = !(valid && codeOk) || e.busy;
     save.textContent = e.busy ? 'Saving…' : 'Save score';
   }
@@ -1584,22 +1613,25 @@
         state.deferred = false;
         renderModal();
         render();
-        toast('Saved.', line);
+        toast('Saved.', line, item.matchId);
       } else if (res.status === 'network') {
         // No signal: keep the score on this phone and keep trying.
         removeFromQueue(item.matchId);
         state.queue.push(item);
         saveQueue();
-        notice('No signal. Your score is saved on this phone and will send automatically when you are back online.', false, 'queued');
+        notice('Not sent yet: no signal. The score is kept on this phone and sends by itself when you are back online. Until then, only this phone counts it.', false, 'queued');
         state.entry = null;
         renderModal();
         render();
       } else {
         e.busy = false;
         e.message = res.message;
-        if (res.code === 'bad_code') { e.needCode = true; e.code = ''; }
-        // Re-render so the event code box appears after a wrong code.
+        if (res.code === 'bad_code') { e.needCode = true; e.message = res.message + ' ' + CODE_HINT; }
+        // Re-render so the event code box appears after a wrong code, with
+        // what was typed still in it and selected, ready to fix.
         renderModal();
+        var box = res.code === 'bad_code' && document.getElementById('hub-code');
+        if (box) { focusEl(box); box.select(); }
       }
     });
   }
@@ -1612,6 +1644,7 @@
    * code comes back as 'bad_code' and a right one fails later, on the score.
    * Nothing is ever written. Wrong codes count toward the same throttle.
    */
+  var CODE_HINT = 'Check the code with the host.';
   var NO_CODE_MSG = 'Score entry isn\'t set up yet: the host hasn\'t set an event code for this tournament. Let the host know.';
 
   function checkCode(code) {
@@ -1623,7 +1656,8 @@
     }).then(function (r) {
       var err = r && r.error;
       if (err === 'no_event_code') return { ok: false, message: NO_CODE_MSG };
-      if (err === 'bad_code' || err === 'too_many_attempts') return { ok: false, message: r.message };
+      if (err === 'bad_code') return { ok: false, message: r.message + ' ' + CODE_HINT };
+      if (err === 'too_many_attempts') return { ok: false, message: r.message };
       return { ok: true };
     }, function () {
       return { ok: false, message: 'Cannot reach the server. Try again in a moment.' };

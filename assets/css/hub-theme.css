@@ -614,3 +614,19 @@ html.hub-modal-open .hub-toast { visibility: hidden; }
 .hub-pool-line-top { display: block; margin-top: 0.3em; color: var(--mute); font-size: 0.92em; }
 .hub-pool-line-team.is-first { color: #fff; font-weight: 600; }
 .hub-pool-line-team.is-me { color: var(--acc); }
+
+/* ---------------------------------------------------------------------
+   Score entry trust: a quiet reason while Save is off, Edit on the
+   Saved line, and a note under any table a waiting score changes.
+   --------------------------------------------------------------------- */
+.hub-modal .hub-entry-msg.is-hint { color: var(--mute); }
+.hub .hub-legend.hub-pending { color: var(--sys); margin-top: 0.35em; }
+.hub-toast { align-items: center; }
+.hub-toast .hub-toast-text { flex: 1 1 auto; }
+.hub-toast button.hub-toast-act {
+  flex: none; min-height: 44px; height: auto; margin: -0.6em -0.4em -0.6em 0; padding: 0 0.7em;
+  background: none; box-shadow: none; border: 0; border-radius: 0;
+  color: var(--sys) !important; font-size: 0.95rem; font-weight: 600; letter-spacing: 0; text-transform: none;
+  text-decoration: underline; text-underline-offset: 0.2em; line-height: 44px; cursor: pointer;
+}
+.hub-toast button.hub-toast-act:focus-visible { outline: 2px solid var(--sys); outline-offset: 2px; }
