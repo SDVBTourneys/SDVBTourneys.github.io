@@ -417,14 +417,81 @@
 
   // ------------------------------------------------------------------ views
 
-  // How a tie was broken, shown under the team's name once the standings
-  // are final. Before that they are provisional, so no note.
-  function tiebreakTag(row, complete) {
-    if (!row.tiebreak || !complete) return '';
-    if (row.tiebreak === 'unresolved') return '<span class="hub-tag is-warn">Tie: host to decide</span>';
-    if (row.tiebreak === 'manual') return '<span class="hub-tag">Tiebreak: host decision</span>';
-    if (row.tiebreak === 'head-to-head') return '<span class="hub-tag">Tiebreak: head-to-head</span>';
-    return '<span class="hub-tag">Tiebreak: points vs. tied teams</span>';
+  // How ties were broken: one note per tied group under the table, with the
+  // numbers, once the standings are final. Before that they are
+  // provisional, so no notes.
+  function tieName(id) {
+    return '<span class="hub-tie-name' + (id === state.myTeam ? ' is-me' : '') + '">' + esc(teamName(id)) + '</span>';
+  }
+  function listNames(ids) {
+    var n = ids.map(tieName);
+    return n.length < 3 ? n.join(' and ') : n.slice(0, -1).join(', ') + ' and ' + n[n.length - 1];
+  }
+  function gameBetween(x, y, games) {
+    for (var i = 0; i < games.length; i++) {
+      var m = games[i];
+      if (hasScore(m) && ((m.team_a === x && m.team_b === y) || (m.team_a === y && m.team_b === x))) return m;
+    }
+    return null;
+  }
+  // How a group the earlier numbers left level was ordered.
+  function settledBy(rows, games) {
+    var ids = rows.map(function (r) { return r.teamId; });
+    var how = rows[0].tiebreak;
+    if (how === 'head-to-head' && ids.length === 2) {
+      var m = gameBetween(ids[0], ids[1], games);
+      var hi = m ? Math.max(m.score_a, m.score_b) : '', lo = m ? Math.min(m.score_a, m.score_b) : '';
+      return tieName(ids[0]) + ' beat ' + tieName(ids[1]) + (m ? ' ' + hi + '\u2013' + lo : '') + ', so ranks higher.';
+    }
+    if (how === 'manual') return 'The host set the order: ' + ids.map(tieName).join(', then ') + '.';
+    if (how === 'unresolved') return listNames(ids) + ' are level on every rule. The host will decide.';
+    return listNames(ids) + ' are ordered by points in the games among them.';
+  }
+  function runs(rows, key) {
+    var out = [];
+    rows.forEach(function (r) {
+      var last = out[out.length - 1];
+      if (last && key(last[0]) === key(r)) last.push(r); else out.push([r]);
+    });
+    return out;
+  }
+  var COUNT_WORDS = ['', '', 'two', 'three', 'four', 'five'];
+
+  function poolTieNotes(p) {
+    var st = D.standings[p];
+    if (!st.complete) return '';
+    var games = D.poolMatches[p];
+    var html = '';
+    runs(st.rows, function (r) { return r.w + '-' + r.l; }).forEach(function (grp) {
+      if (grp.length < 2) return;
+      var text = 'Tie at ' + record(grp[0]) + '. ';
+      if (grp.length === 2 || grp[0].tiePoints === null) {
+        text += settledBy(grp, games);
+      } else {
+        text += 'Ranked by points in the games among the ' + (COUNT_WORDS[grp.length] || grp.length) + ' teams: ' +
+          grp.map(function (r) { return tieName(r.teamId) + ' ' + signed(r.tiePoints); }).join(', ') + '.';
+        runs(grp, function (r) { return r.tiePoints; }).forEach(function (sub) {
+          if (sub.length < 2) return;
+          text += ' ' + (sub.length === grp.length ? 'All level on those points: ' : 'Level on those points: ') + settledBy(sub, games);
+        });
+      }
+      html += '<p class="hub-legend hub-tie">' + text + '</p>';
+    });
+    return html;
+  }
+
+  function swissTieNotes() {
+    var st = D.swiss.standings;
+    if (!st.complete) return '';
+    var games = [];
+    D.swiss.rounds.forEach(function (r) { games = games.concat(r.games); });
+    var html = '';
+    runs(st.rows.filter(function (r) { return r.tiebreak; }), function (r) { return [r.w, r.l, r.buchholz, r.diff].join(); }).forEach(function (grp) {
+      if (grp.length < 2) return;
+      html += '<p class="hub-legend hub-tie">Tie at ' + record(grp[0]) + ', ' + grp[0].buchholz + ' opponent wins, ' + signed(grp[0].diff) +
+        '. ' + settledBy(grp, games) + '</p>';
+    });
+    return html;
   }
 
   // Typographic dash and minus sign for records and point differences.
@@ -457,11 +524,10 @@
     var html = '<table class="hub-table"><thead><tr><th>#</th><th>Team</th><th class="num">W-L</th><th class="num">Diff</th></tr></thead><tbody>';
     st.rows.forEach(function (r) {
       var cls = (r.rank <= 3 ? 'hub-adv-w' : 'hub-adv-l') + (r.teamId === state.myTeam ? ' is-mine' : '');
-      html += '<tr class="' + cls + '"><td>' + r.rank + '</td><td class="hub-team">' + esc(teamName(r.teamId)) +
-        tiebreakTag(r, st.complete) + '</td><td class="num">' + record(r) + '</td><td class="num">' +
+      html += '<tr class="' + cls + '"><td>' + r.rank + '</td><td class="hub-team">' + esc(teamName(r.teamId)) + '</td><td class="num">' + record(r) + '</td><td class="num">' +
         signed(r.diff) + '</td></tr>';
     });
-    html += '</tbody></table>';
+    html += '</tbody></table>' + poolTieNotes(p);
     var played = D.poolMatches[p].filter(hasScore).length;
     html += '<div class="hub-legend">' + played + ' of ' + D.poolMatches[p].length + ' games played' +
       (st.complete ? '' : ' (standings are provisional)') + '</div>';
@@ -1031,7 +1097,7 @@
         '<span class="hub-score">' + (scored ? score : '') + '</span></div>';
     };
     return '<div class="hub-tree-card' + (mine ? ' is-mine' : '') + (can ? ' is-open' : '') + (m.pending ? ' is-pending' : '') + '" data-mid="' + esc(m.id) + '"' + attrs + '>' +
-      '<div class="hub-tree-head"><span>#' + m.game_number + (m.court ? ' · Ct ' + m.court : '') + '</span>' + mark + '</div>' +
+      '<div class="hub-tree-head"><span>#' + m.game_number + (m.court ? ' · Court ' + m.court : '') + '</span>' + mark + '</div>' +
       side(m.team_a, m.score_a, scored && m.score_a > m.score_b) +
       side(m.team_b, m.score_b, scored && m.score_b > m.score_a) + '</div>';
   }
@@ -1141,19 +1207,26 @@
     var st = D.swiss.standings;
     if (!st.rows.length) return '<p class="hub-muted">The teams have not been set up yet.</p>';
     var html = '<table class="hub-table hub-swiss-table"><thead><tr><th>#</th><th>Team</th><th class="num">W-L</th>' +
-      '<th class="num" title="Buchholz: the total wins of every team you have played">Buch.</th><th class="num">Diff</th></tr></thead><tbody>';
+      '<th class="num"><abbr title="Opponent wins: the total wins of every team you have played">Opp W</abbr></th><th class="num">Diff</th></tr></thead><tbody>';
+    // One heading per group (rows are sorted wins first, so each group is
+    // together) instead of a tag on every row.
+    var GROUP = { winners: 'Winners bracket', alive: 'Still playing', losers: 'Losers bracket' };
+    var lastGroup = null;
+    var grouped = st.rows.some(function (r) { return r.status !== 'alive'; });
     st.rows.forEach(function (r) {
-      var cls = (r.status === 'winners' ? 'hub-adv-w' : r.status === 'losers' ? 'hub-adv-l' : '') + (r.teamId === state.myTeam ? ' is-mine' : '');
-      var tag = r.status === 'winners' ? '<span class="hub-tag is-ok">Winners</span>' : r.status === 'losers' ? '<span class="hub-tag">Losers</span>' : '';
-      html += '<tr class="' + cls + '"><td>' + r.rank + '</td><td class="hub-team">' + esc(teamName(r.teamId)) + tag +
-        tiebreakTag(r, st.complete) + '</td><td class="num">' + record(r) + '</td><td class="num">' + r.buchholz +
+      if (grouped && r.status !== lastGroup) {
+        html += '<tr class="hub-group-row"><th colspan="5" scope="colgroup">' + GROUP[r.status] + '</th></tr>';
+        lastGroup = r.status;
+      }
+      var cls = (r.teamId === state.myTeam ? 'is-mine' : '');
+      html += '<tr class="' + cls + '"><td>' + r.rank + '</td><td class="hub-team">' + esc(teamName(r.teamId)) + '</td><td class="num">' + record(r) + '</td><td class="num">' + r.buchholz +
         '</td><td class="num">' + signed(r.diff) + '</td></tr>';
     });
-    return html + '</tbody></table>';
+    return html + '</tbody></table>' + swissTieNotes();
   }
 
   var SWISS_LEGEND = 'Teams that reach 3 wins play in the winners bracket; teams that reach 3 losses play in the losers bracket. ' +
-    'Ranked by wins, then Buchholz (Buch.: the total wins of every team you have played), then point difference.';
+    'Ranked by wins, then opponent wins (Opp W: the total wins of every team you have played, also called Buchholz), then point difference.';
 
   // The round being played, court by court.
   function swissNow() {
@@ -1178,7 +1251,7 @@
       var open = cur.games.filter(function (m) { return m.court === c && !hasScore(m); });
       if (!open.length) continue;
       now[open[0].id] = true;
-      html += line('Ct ' + c, open[0]);
+      html += line('Court ' + c, open[0]);
     }
     html += '</div>';
     // Up next: the rest of the round, in order, no courts: each starts on
@@ -1370,7 +1443,7 @@
         (isSwiss() ? '' : '<div><dt>Pool</dt><dd>' + esc(team.pool) + '</dd></div>') +
         (row ? '<div><dt>Place</dt><dd>#' + row.rank + '</dd></div>' +
           '<div><dt>Record</dt><dd>' + record(row) + '</dd></div>' +
-          (isSwiss() ? '<div><dt title="Buchholz">Buch.</dt><dd>' + row.buchholz + '</dd></div>' : '') +
+          (isSwiss() ? '<div><dt>Opp W</dt><dd>' + row.buchholz + '</dd></div>' : '') +
           '<div><dt>Diff</dt><dd>' + signed(row.diff) + '</dd></div>' : '') +
       '</dl>' +
       '<p class="hub-change-team">Not you? <button type="button" class="hub-link" data-act="picker-open">Change team</button></p></div>';
