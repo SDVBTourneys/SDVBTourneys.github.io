@@ -212,6 +212,9 @@
 .hub-modal .hub-entry-actions button[data-act="cancel"] { border: 0; background: none; color: var(--mute) !important; }
 .hub-modal .hub-entry-actions button[data-act="cancel"]:hover { color: #fff !important; }
 
+/* Home before the host adds teams */
+.hub-setup-line { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 1em 0; }
+
 /* Team picker: one ruled list per pool, A to Z. Your current team is an
    orange name, nothing else. */
 .hub-picker-pool { margin-bottom: 1.4em; }

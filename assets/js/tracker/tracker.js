@@ -528,7 +528,7 @@
     var ms = D.poolMatches[p];
     var court = (ms[0] && ms[0].court) || POOLS.indexOf(p) + 1;
     var played = ms.filter(hasScore).length;
-    var right = !ms.length ? '' : played === ms.length ? 'Final' : played + ' of ' + ms.length + ' played';
+    var right = !ms.length ? '' : played === ms.length ? (state.tournament.pools_finalized ? 'Final' : 'All played') : played + ' of ' + ms.length + ' played';
     var name = 'Pool ' + p + ' · Court ' + court;
     return '<h3 class="hub-h3-count hub-pool-h3">' + (link ? headLink(p, name, 'Open Pool ' + p) : name) +
       (right ? ' <span>' + right + '</span>' : '') + '</h3>';
@@ -740,7 +740,8 @@
 
   function nextGameCore() {
     if (!state.myTeam) {
-      return state.view === 'home'
+      // No teams yet: nothing to choose, so no prompt.
+      return state.view === 'home' && state.teams.length
         ? '<p class="hub-muted hub-pick-hint">Playing today? <button type="button" class="hub-link" data-act="tab" data-view="team">Choose your team in My team</button> to see your next game.</p>'
         : '';
     }
@@ -894,6 +895,10 @@
     var team = state.myTeam && D.teamById[state.myTeam];
     var mine = team && POOLS.indexOf(team.pool) >= 0 ? team.pool : null;
     var html = champions() + nextGameCard();
+    // Before the host adds teams: one line instead of four empty pools.
+    if (!state.teams.length) {
+      return html + '<p class="hub-muted hub-setup-line">The host is still setting up the pools. Teams and games will show here once they\'re in.</p>';
+    }
     if (mine) {
       html += poolPanel(mine) +
         '<h4 class="hub-other-label">Other pools</h4><div class="hub-grid">';
