@@ -650,3 +650,25 @@ html.hub-modal-open .hub-toast { visibility: hidden; }
 .hub .hub-live-dot { animation: none; }
 .hub .hub-live-dot.is-pulse { animation: hub-pulse-sys 2s ease-out 2; }
 @media (prefers-reduced-motion: reduce) { .hub .hub-live-dot.is-pulse { animation: none; } }
+
+/* ---------------------------------------------------------------------
+   Small labels: no hub text under 12px on a phone, for reading in sun.
+   max() keeps each label's own size wherever that is already bigger.
+   --------------------------------------------------------------------- */
+.hub .hub-tag, .hub .hub-sl-no, .hub .hub-sl-tag, .hub .hub-sub-label,
+.hub .hub-sl-score, .hub .hub-tree-mark, .hub .hub-tree-mark.is-score, .hub .hub-tree-head { font-size: max(12px, 0.75em); }
+.hub .hub-court-row .hub-court-label { font-size: max(12px, 0.7em); }
+.hub button.hub-sort-btn { font-size: max(12px, 0.78em); }
+.hub .hub-panel > h3, .hub .hub-next h3, .hub .hub-table th, .hub .hub-other-label, .hub .hub-me-label,
+.hub .hub-me-stats dt, .hub .hub-pool-line-head, .hub .hub-pool-line-go { font-size: max(12.5px, 0.75em); }
+.hub .hub-table th abbr { font-size: inherit; }
+.hub button.hub-btn { font-size: max(12.5px, 0.78em); }
+.hub-tabbar button.hub-seg-item { font-size: max(12px, 0.8em); letter-spacing: 0.14em; }
+.hub .hub-sl-tag, .hub .hub-court-row .hub-court-label { letter-spacing: 0.14em; }
+.hub .hub-tb-opp .hub-tag { font-size: max(12px, 0.6em); }
+.hub .hub-sw-title { font-size: max(12px, 0.75em); }
+.hub .hub-games .hub-game-tags .hub-tag { font-size: max(12px, 0.74em); }
+.hub .hub-sw .hub-tree-head span { letter-spacing: 0.06em; }
+.hub .hub-nowrap { white-space: nowrap; }
+.hub .hub-sw .hub-tree-mark.is-score { letter-spacing: 0.08em; padding-left: 0.45em; padding-right: 0.45em; }
+.hub .hub-sw .hub-tree-head { gap: 0.3em; }

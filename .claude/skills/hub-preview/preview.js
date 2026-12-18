@@ -130,13 +130,25 @@ async function main() {
       await page.waitForSelector('#hub-navmark', { state: 'attached', timeout: 10000 });
       await page.waitForTimeout(300);
       if (o.view !== 'home') {
-        if (/^[A-D]$/.test(o.view)) await page.locator('[data-act="tab"][data-view="pools"]').first().click();
+        let there = false;
+        if (/^[A-D]$/.test(o.view)) {
+          await page.locator('[data-act="tab"][data-view="pools"]').first().click();
+          // Phones pick a pool from the list the Pools tab opens.
+          const menu = page.locator('[data-act="pool-menu"]:visible');
+          if (await menu.count()) {
+            await page.waitForTimeout(300);
+            if ((await menu.first().textContent()).trim() === 'Pool ' + o.view) there = true;
+            else await menu.first().click();
+          }
+        }
+        if (!there) {
         const tab = page.locator('[data-act="tab"][data-view="' + o.view + '"]:visible');
         if (!(await tab.count())) {
           const views = await page.$$eval('[data-act="tab"]', (a) => [...new Set(a.map((x) => x.dataset.view))].join(', '));
           throw new Error('No hub view "' + o.view + '" in this scenario. Available: ' + views);
         }
         await tab.first().click();
+        }
       }
     }
     await page.waitForTimeout(o.wait);

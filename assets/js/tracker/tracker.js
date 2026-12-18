@@ -1102,7 +1102,7 @@
         '<span class="hub-score">' + (scored ? score : '') + '</span></div>';
     };
     return '<div class="hub-tree-card' + (mine ? ' is-mine' : '') + (can ? ' is-open' : '') + (m.pending ? ' is-pending' : '') + '" data-mid="' + esc(m.id) + '"' + attrs + '>' +
-      '<div class="hub-tree-head"><span>#' + m.game_number + (m.court ? ' · Court ' + m.court : '') + '</span>' + mark + '</div>' +
+      '<div class="hub-tree-head"><span>#' + m.game_number + (m.court ? ' · <span class="hub-nowrap">Court ' + m.court + '</span>' : '') + '</span>' + mark + '</div>' +
       side(m.team_a, m.score_a, scored && m.score_a > m.score_b) +
       side(m.team_b, m.score_b, scored && m.score_b > m.score_a) + '</div>';
   }
