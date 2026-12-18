@@ -94,6 +94,7 @@ test('three-way ties count only games among the tied teams', () => {
   const r = L.poolStandings(TEAMS, matches);
   assert.deepEqual(ids(r.rows), ['A', 'C', 'B', 'D', 'E']);
   assert.equal(r.rows[0].tiebreak, 'point differential among tied teams');
+  assert.deepEqual(r.rows.map((x) => x.tiePoints), [3, 1, -4, null, null]);
   const overall = Object.fromEntries(r.rows.map((x) => [x.teamId, x.diff]));
   assert.ok(overall.B > overall.A, 'sanity check: overall differential would have ranked B first');
 });
@@ -110,6 +111,8 @@ test('a mini-table that splits the group is re-applied (two left: head-to-head)'
   assert.equal(r.rows[0].tiebreak, 'head-to-head');
   assert.equal(r.rows[1].tiebreak, 'head-to-head');
   assert.equal(r.rows[2].tiebreak, 'point differential among tied teams');
+  // The numbers shown are the first mini-table's, not the head-to-head rerun.
+  assert.deepEqual(r.rows.slice(0, 3).map((x) => x.tiePoints), [2, 2, -4]);
 });
 
 test('a fully tied mini-table is flagged, and a manual order settles it', () => {

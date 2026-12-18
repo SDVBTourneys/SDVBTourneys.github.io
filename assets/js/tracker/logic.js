@@ -120,6 +120,9 @@
     var complete = matches.length > 0 && finals.length === matches.length;
     var out = [];
     var unresolved = [];
+    // Each team's point differential in the first mini-table it was ranked
+    // by (three or more tied teams), so the hub can show the numbers.
+    var tiePoints = {};
 
     function headToHead(x, y) {
       for (var i = 0; i < finals.length; i++) {
@@ -175,6 +178,7 @@
           mini[g.teamB] += g.scoreB - g.scoreA;
         }
       });
+      ids.forEach(function (id) { if (tiePoints[id] === undefined) tiePoints[id] = mini[id]; });
       var sorted = ids.slice().sort(function (p, q) { return mini[q] - mini[p]; });
       var groups = groupConsecutive(sorted, function (id) { return mini[id]; });
       if (groups.length === 1) { settleManually(ids); return; }
@@ -189,7 +193,10 @@
       .forEach(function (grp) { resolve(grp, null); });
 
     var rows = out.map(function (r, i) {
-      return Object.assign({ rank: i + 1 }, stats[r.teamId], { tiebreak: r.tiebreak });
+      return Object.assign({ rank: i + 1 }, stats[r.teamId], {
+        tiebreak: r.tiebreak,
+        tiePoints: tiePoints[r.teamId] === undefined ? null : tiePoints[r.teamId]
+      });
     });
 
     return {
