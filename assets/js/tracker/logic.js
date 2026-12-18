@@ -718,8 +718,49 @@
         d.brackets[kind] = buildBracket(kind, seeds, conflict || d.seeds.poolOf, format);
         d.bracketGames[kind] = resolveBracket(d.brackets[kind], results);
       });
+      d.playoffs = playoffSchedule(d.templates, d.bracketGames, d.bracketRow);
     }
     return d;
+  }
+
+  /**
+   * Courts and play order for bracket games. Every game has a default court:
+   * winners on courts 1 and 2, losers on 3 and 4, each round split in half
+   * between its two courts (first half on the lower court; a one-game round,
+   * the final, on the lower one). A court the host set on a game (row.court)
+   * replaces the default. On each court, games play in round order, then
+   * bracket order.
+   * Returns { byGame: { id: { court, auto, order } },
+   *           courts: [{ court, queue: [ready game ids in order] }] }:
+   * a court's first queued game is on now, the second is next.
+   */
+  function playoffSchedule(templates, bracketGames, bracketRow) {
+    var byGame = {};
+    [['winners', 1, 2, 0], ['losers', 3, 4, 1]].forEach(function (k) {
+      var rounds = {};
+      (templates[k[0]] || []).forEach(function (g) { (rounds[g.round] = rounds[g.round] || []).push(g); });
+      Object.keys(rounds).forEach(function (r) {
+        var games = rounds[r];
+        var half = Math.ceil(games.length / 2);
+        games.forEach(function (g, i) {
+          var row = bracketRow && bracketRow[g.id];
+          var set = row && row.court ? row.court : null;
+          byGame[g.id] = { court: set || (i < half ? k[1] : k[2]), auto: !set, order: Number(r) * 100 + k[3] * 10 + i };
+        });
+      });
+    });
+    var courts = {};
+    ['winners', 'losers'].forEach(function (kind) {
+      (bracketGames[kind] || []).forEach(function (g) {
+        var c = byGame[g.id] && byGame[g.id].court;
+        if (!c) return;
+        if (!courts[c]) courts[c] = { court: c, queue: [] };
+        if (g.status === 'ready') courts[c].queue.push(g.id);
+      });
+    });
+    var list = Object.keys(courts).map(function (c) { return courts[c]; }).sort(function (a, b) { return a.court - b.court; });
+    list.forEach(function (c) { c.queue.sort(function (a, b) { return byGame[a].order - byGame[b].order; }); });
+    return { byGame: byGame, courts: list };
   }
 
   /**
@@ -779,6 +820,7 @@
     buildBracket: buildBracket,
     resolveBracket: resolveBracket,
     isGameLocked: isGameLocked,
+    playoffSchedule: playoffSchedule,
     generatePoolSchedule: generatePoolSchedule,
     POOL_GAME_ORDER: POOL_GAME_ORDER
   };

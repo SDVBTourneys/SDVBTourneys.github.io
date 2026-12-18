@@ -186,3 +186,8 @@ body.is-host #admin { background: none; box-shadow: none; }
 
 /* ---- Testing-only box: dashed rule on the left */
 #admin .hub-test { margin-top: 1em; padding: 0.2em 0 0.2em 0.9em; border: 0; border-left: 1px dashed var(--line-strong); border-radius: 0; background: none; }
+
+/* Court picker under each unplayed bracket game (Games tab). */
+.hub-court-pick { margin: 0.2em 0 0.8em; }
+.hub-court-pick label { display: inline-flex; align-items: center; gap: 0.6em; font-weight: 400; }
+.hub-court-pick select { width: auto; min-height: 44px; }
