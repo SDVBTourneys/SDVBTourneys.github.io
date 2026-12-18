@@ -446,11 +446,11 @@
     if (how === 'head-to-head' && ids.length === 2) {
       var m = gameBetween(ids[0], ids[1], games);
       var hi = m ? Math.max(m.score_a, m.score_b) : '', lo = m ? Math.min(m.score_a, m.score_b) : '';
-      return tieName(ids[0]) + ' beat ' + tieName(ids[1]) + (m ? ' ' + hi + '\u2013' + lo : '') + ', so ranks higher.';
+      return tieName(ids[0]) + ' beat ' + tieName(ids[1]) + (m ? ' ' + hi + '\u2013' + lo : '') + '.';
     }
-    if (how === 'manual') return 'The host set the order: ' + ids.map(tieName).join(', then ') + '.';
-    if (how === 'unresolved') return listNames(ids) + ' are level on every rule. The host will decide.';
-    return listNames(ids) + ' are ordered by points in the games among them.';
+    if (how === 'manual') return 'Host decided: ' + ids.map(tieName).join(', then ') + '.';
+    if (how === 'unresolved') return listNames(ids) + ' still tied. Host decides.';
+    return listNames(ids) + ': point diff in their games.';
   }
   function runs(rows, key) {
     var out = [];
@@ -460,7 +460,6 @@
     });
     return out;
   }
-  var COUNT_WORDS = ['', '', 'two', 'three', 'four', 'five'];
 
   function poolTieNotes(p) {
     var st = D.standings[p];
@@ -473,11 +472,11 @@
       if (grp.length === 2 || grp[0].tiePoints === null) {
         text += settledBy(grp, games);
       } else {
-        text += 'Ranked by points in the games among the ' + (COUNT_WORDS[grp.length] || grp.length) + ' teams: ' +
+        text += 'Point diff in their games: ' +
           grp.map(function (r) { return tieName(r.teamId) + ' ' + signed(r.tiePoints); }).join(', ') + '.';
         runs(grp, function (r) { return r.tiePoints; }).forEach(function (sub) {
           if (sub.length < 2) return;
-          text += ' ' + (sub.length === grp.length ? 'All level on those points: ' : 'Level on those points: ') + settledBy(sub, games);
+          text += ' ' + settledBy(sub, games);
         });
       }
       html += '<p class="hub-legend hub-tie">' + text + '</p>';
@@ -506,9 +505,8 @@
   // The tiebreak rules, one tap away under the table instead of always shown.
   // Its open state survives the page being rebuilt by a refresh.
   function howTies() {
-    return '<details class="hub-how" data-how="ties"' + (state.howOpen ? ' open' : '') + '><summary>How ties are broken</summary>' +
-      '<p>Teams are ranked by record. With the same record, two teams go by their game against each other; ' +
-      'three or more go by points in the games among them. The host settles any tie the rules can\'t.</p></details>';
+    return '<details class="hub-how" data-how="ties"' + (state.howOpen ? ' open' : '') + '><summary>Tiebreaks</summary>' +
+      '<p>2 teams: head-to-head. 3 or more: point diff in their games. Still tied: host decides.</p></details>';
   }
 
   // "Pool A · Court 1" with how far along it is on the right.
