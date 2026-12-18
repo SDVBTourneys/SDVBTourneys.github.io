@@ -234,6 +234,7 @@
 .hub-ap-sub { display: block; margin-top: 0.35em; color: var(--mute); font-size: max(12px, 0.8em); line-height: 1.3; }
 .hub-ap-team { display: block; line-height: 1.2; color: #fff; overflow-wrap: anywhere; }
 .hub-ap-team.is-me, .hub-ap-team.is-me .hub-ap-amp { color: var(--acc); }
+.hub-ap-team.is-unranked:not(.is-me), .hub-ap-team.is-unranked:not(.is-me) .hub-ap-amp { color: var(--mute); }
 .hub-ap-line { display: block; }
 .hub-ap-amp { color: var(--mute); }
 .hub-ap-rec { display: block; margin-top: 0.25em; color: var(--mute); font-size: max(12px, 0.8em); white-space: nowrap; }
@@ -433,7 +434,7 @@
 .hub-sw-group.is-result .hub-sw-title { border: 0; margin-bottom: 0.15em; padding-bottom: 0; }
 .hub-sw-group.is-q .hub-sw-title { color: #fff; }
 .hub-sw-team { min-height: 1.6em; padding: 0.15em 0; border-top: 1px solid var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hub-sw-team.is-me { color: var(--acc); font-weight: 600; }
+.hub-sw-team.is-me { color: var(--acc); }
 .hub-sw-group.is-x .hub-sw-team:not(.is-me) { color: var(--mute); }
 @media (max-width: 736px) {
   .hub-sw-tree { overflow: visible; --gap: 1.4em; }

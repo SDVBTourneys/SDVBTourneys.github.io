@@ -407,7 +407,8 @@
 
   function entryBlock(gv) {
     var t = state.tournament;
-    if (t.locked || !t.entry_open) return 'Score entry is closed.';
+    if (t.locked) return 'Score entry is closed.';
+    if (!t.entry_open) return 'Score entry is closed. Tell the host your score.';
     if (gv.row.stage === 'pool') return t.pools_finalized ? 'Pool play is finalized.' : null;
     if (gv.row.stage === 'swiss') {
       if (t.pools_finalized) return 'The Swiss rounds are finalized.';
@@ -655,7 +656,7 @@
     var ordinal = function (open) {
       var i = at(open);
       if (i === 0) return 'On court now';
-      if (i === 1) return 'Next up, after #' + open[0].game_number;
+      if (i === 1) return 'Next up, after ' + teamName(open[0].team_a) + ' vs ' + teamName(open[0].team_b);
       return i + ' games before yours';
     };
     if (m.stage === 'pool') {
@@ -926,7 +927,7 @@
       var ms = D.poolMatches[p] || [];
       var court = (ms[0] && ms[0].court) || POOLS.indexOf(p) + 1;
       var played = ms.filter(hasScore).length;
-      var progress = !ms.length ? '' : played < ms.length ? played + '/' + ms.length + ' played' :
+      var progress = !ms.length ? '' : !played ? 'No games yet' : played < ms.length ? played + '/' + ms.length + ' played' :
         state.tournament.pools_finalized ? 'Final' : 'All played';
       html += '<th scope="col"><button type="button" class="hub-ap-pool" data-act="tab" data-view="' + p + '"' +
         ' aria-label="Open Pool ' + p + '"><span class="hub-ap-name">Pool ' + p + '</span></button>' +
@@ -934,16 +935,21 @@
         (progress ? '<span class="hub-ap-sub hub-ap-progress">' + progress + '</span>' : '') + '</th>';
     });
     html += '</tr></thead><tbody>';
+    // A pool with no games yet lists its teams A-Z: it has no places yet.
+    var byName = {};
+    POOLS.forEach(function (p) {
+      byName[p] = D.standings[p].rows.slice().sort(function (a, b) { return teamName(a.teamId).localeCompare(teamName(b.teamId)); });
+    });
     for (var i = 0; i < depth; i++) {
       // A pool with no scores yet has no places: no record, no cut line.
       var cut = i === 2 ? ' class="hub-pre-cut"' : '';
       html += '<tr><th scope="row"' + (anyStarted ? cut : '') + '>' + (anyStarted ? i + 1 : '\u2013') + '</th>';
       POOLS.forEach(function (p) {
-        var r = D.standings[p].rows[i];
+        var r = (started[p] ? D.standings[p].rows : byName[p])[i];
         var c = started[p] ? cut : '';
         if (!r) { html += '<td' + c + '></td>'; return; }
         var me = state.myTeam && r.teamId === state.myTeam;
-        html += '<td' + c + '><span class="hub-ap-team' + (me ? ' is-me' : '') + '">' + stackedName(r.teamId) + '</span>' +
+        html += '<td' + c + '><span class="hub-ap-team' + (me ? ' is-me' : '') + (anyStarted && !started[p] ? ' is-unranked' : '') + '">' + stackedName(r.teamId) + '</span>' +
           (started[p] ? '<span class="hub-ap-rec">' + record(r) + ' · ' + signed(r.diff) + '</span>' : '') + '</td>';
       });
       html += '</tr>';
