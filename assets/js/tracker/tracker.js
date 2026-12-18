@@ -1929,6 +1929,21 @@
     if (el) el.innerHTML = chipHtml();
   }
 
+  // Your team is shown in orange; screen readers hear "(your team)" after
+  // its name instead.
+  function markYourTeam() {
+    if (!state.myTeam) return;
+    var els = root.querySelectorAll('.is-me, tr.is-mine .hub-team');
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i].querySelector('.hub-name') || els[i];
+      if (el.querySelector('.hub-sr')) continue;
+      var sr = document.createElement('span');
+      sr.className = 'hub-sr';
+      sr.textContent = ' (your team)';
+      el.appendChild(sr);
+    }
+  }
+
   function render() {
     if (!root) return;
     if (state.loading) { root.innerHTML = '<p>Loading the tournament…</p>'; return; }
@@ -1958,6 +1973,7 @@
     else if (state.view === 'brackets') html += renderBrackets();
     else html += renderTeam();
     root.innerHTML = html + '</div>';
+    markYourTeam();
     renderTabbar();
     drawSwissLines();
     slideThumbs();

@@ -99,7 +99,7 @@
 .hub-table td:first-child { color: var(--mute); width: 1.8em; }
 .hub-table .hub-team { font-weight: 400; }
 .hub-table tr.is-mine { background: none !important; }
-.hub-table tr.is-mine td, .hub-table tr.is-mine .hub-team { color: var(--acc); font-weight: 600; }
+.hub-table tr.is-mine .hub-team { color: var(--acc); font-weight: 400; } /* orange name only; bold means the winner */
 .hub-legend { font-size: 0.85em; }
 
 /* Labels instead of pills */
@@ -120,7 +120,7 @@
 .hub-court-no { color: inherit; font-weight: 400; }
 .hub-court-teams { font-weight: 400; }
 .hub-court-row.is-mine .hub-court-teams { color: inherit; font-weight: 400; }
-.hub-court-name.is-me { color: var(--acc); font-weight: 600; }
+.hub-court-name.is-me { color: var(--acc); }
 
 /* "Games & scores" on each pool reads as a link, not a button */
 .hub .hub-panel > button.hub-btn[data-act="tab"] {
@@ -404,7 +404,7 @@
    gets the blue "now" label and full-strength names (the pool style greys
    out every line after the first, which is the "next" game there). */
 .hub-court.is-all-now .hub-court-row { color: inherit; }
-.hub-court.is-all-now .hub-court-label { color: var(--sys); }
+.hub-court.is-all-now .hub-court-label { color: var(--mute); }
 /* Up next: a compact list under it, muted, no courts. */
 .hub-up-next { margin-top: -0.4em; padding-top: 0.6em; border-top: 1px solid var(--line); }
 .hub-up-next-title { font-size: 0.75em; font-weight: 600; letter-spacing: 0.2em; text-transform: uppercase; color: var(--mute); margin-bottom: 0.15em; }
@@ -414,7 +414,7 @@
    between the names; the winner is bold, the loser dimmed. Your team's
    name is orange. Games left to play come first, then results. */
 .hub h3.hub-h3-count { display: flex; justify-content: space-between; align-items: baseline; gap: 1em; margin-top: 1.8em; }
-.hub h3.hub-h3-count span { color: var(--mute); font-weight: 400; letter-spacing: 0.12em; font-size: 0.85em; }
+.hub h3.hub-h3-count span { color: var(--mute); font-weight: 400; letter-spacing: 0.12em; font-size: max(12px, 0.85em); }
 .hub-sls { margin: 0 0 0.6em; }
 .hub-sl { position: relative; padding: 0.35em 0 0.6em; border-bottom: 1px solid var(--line); }
 .hub-sl.is-open { cursor: pointer; }
