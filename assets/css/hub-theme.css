@@ -584,3 +584,33 @@ html.hub-modal-open .hub-toast { visibility: hidden; }
 .hub-notice button { min-height: 44px; min-width: 44px; padding: 0 0.6em; margin: -0.5em -0.6em -0.5em 0; }
 .hub-chip button { display: inline-block; padding: 0.85em 0.5em; margin: -0.85em -0.5em -0.85em 0; }
 .hub-modal button.hub-picker-team { min-height: 44px; }
+
+/* ---------------------------------------------------------------------
+   Home: "Other pools" / "Pool results" labels, the bracket games to play
+   (pool-style scorelines under a small bracket label), and one line per
+   pool in playoffs that opens its table.
+   --------------------------------------------------------------------- */
+.hub .hub-other-label {
+  margin: 2.6em 0 1.4em; font-size: 0.75em; font-weight: 600; letter-spacing: 0.25em; text-transform: uppercase; color: var(--mute);
+}
+.hub-sub-label {
+  margin: 1.2em 0 0.1em; font-size: 0.72em; font-weight: 600; letter-spacing: 0.22em; text-transform: uppercase; color: var(--mute);
+}
+.hub .hub-panel.hub-to-brackets { margin: 1.4em 0 0; }
+.hub-pool-lines { border-top: 1px solid var(--line); margin-bottom: 1.6em; }
+.hub button.hub-pool-line {
+  display: block; width: 100%; height: auto; min-height: 44px; margin: 0; padding: 0.75em 0;
+  border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; box-shadow: none;
+  text-align: left; text-transform: none; letter-spacing: 0; white-space: normal; line-height: 1.4;
+  font-size: 1em; font-weight: 400; color: #fff !important; cursor: pointer;
+}
+.hub button.hub-pool-line:hover { background: rgba(255, 255, 255, 0.03); }
+.hub button.hub-pool-line:active { transform: none; }
+.hub-pool-line-head {
+  display: flex; justify-content: space-between; font-size: 0.75em; font-weight: 600; letter-spacing: 0.2em; text-transform: uppercase;
+}
+.hub-pool-line-go { color: var(--sys); letter-spacing: 0.2em; }
+.hub-pool-line-go::after { content: " \2192"; letter-spacing: 0; }
+.hub-pool-line-top { display: block; margin-top: 0.3em; color: var(--mute); font-size: 0.92em; }
+.hub-pool-line-team.is-first { color: #fff; font-weight: 600; }
+.hub-pool-line-team.is-me { color: var(--acc); }

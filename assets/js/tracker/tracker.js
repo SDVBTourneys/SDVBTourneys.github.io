@@ -533,6 +533,33 @@
     return { text: m.court ? '' : 'Court to be announced', label: nextGameLabel(gv) };
   }
 
+  // When your team has no game to play right now: why, and what comes next.
+  function noNextGameText(teamId) {
+    var t = state.tournament;
+    if (!t.pools_finalized) {
+      if (!isSwiss()) {
+        var allDone = POOLS.every(function (p) { return D.standings[p].complete; });
+        return 'Your pool games are done. The brackets are set once ' +
+          (allDone ? 'the host finalizes the pools.' : 'every pool finishes.');
+      }
+      var row = null;
+      D.swiss.standings.rows.forEach(function (r) { if (r.teamId === teamId) row = r; });
+      var then = 'The brackets are set once ' + (D.swiss.finished ? 'the host finalizes the Swiss rounds.' : 'the Swiss rounds finish.');
+      if (row && row.status === 'winners') return 'You reached 3 wins: you play in the winners bracket. ' + then;
+      if (row && row.status === 'losers') return 'You reached 3 losses: you play in the losers bracket. ' + then;
+      return 'Your next game is set when the host draws the next round.';
+    }
+    if (!D.seeds || !D.seeds.ready) return 'The brackets are set once the host settles a tie.';
+    var waiting = false;
+    ['winners', 'losers'].forEach(function (kind) {
+      (D.bracketGames[kind] || []).forEach(function (g) {
+        if (g.status === 'waiting' && (g.teamA === teamId || g.teamB === teamId)) waiting = true;
+      });
+    });
+    if (waiting) return 'Your next bracket game is set once the game before it finishes.';
+    return 'Your team has no more games.';
+  }
+
   function nextGameCard() {
     if (!state.myTeam) {
       return state.view === 'home'
@@ -542,7 +569,7 @@
     var gv = nextGameFor(state.myTeam);
     var html = '<div class="hub-panel hub-next"><h3>Your next game</h3>';
     if (!gv) {
-      html += '<p>No upcoming games right now. Check the brackets for what is next.</p></div>';
+      html += '<p>' + esc(noNextGameText(state.myTeam)) + '</p></div>';
       return html;
     }
     var opp = gv.teamA === state.myTeam ? gv.teamB : gv.teamA;
@@ -666,17 +693,84 @@
     return '<div class="hub-court">' + line('Now', open[0]) + (open[1] ? line('Next', open[1]) : '') + '</div>';
   }
 
+  var CUT_LEGEND = 'Teams above the dashed line move on to the winners bracket (pool winners get a bye). ' +
+    'Teams below it play in the losers bracket.';
+
+  function poolPanel(p) {
+    var court = (D.poolMatches[p][0] && D.poolMatches[p][0].court) || POOLS.indexOf(p) + 1;
+    return '<div class="hub-panel"><h3>Pool ' + p + ' · Court ' + court + '</h3>' + standingsTable(p) + courtStatus(p) +
+      '<button type="button" class="hub-btn" data-act="tab" data-view="' + p + '">Games &amp; scores</button></div>';
+  }
+
+  // Home. During pool play your pool comes first, with the other pools
+  // below it. Once the brackets are set, Home leads with the bracket games
+  // that can be played now, and each pool shrinks to its top three.
   function renderHome() {
     if (isSwiss()) return renderSwissHome();
-    var html = champions() + nextGameCard() + '<div class="hub-grid">';
-    POOLS.forEach(function (p) {
-      var court = (D.poolMatches[p][0] && D.poolMatches[p][0].court) || POOLS.indexOf(p) + 1;
-      html += '<div class="hub-panel"><h3>Pool ' + p + ' · Court ' + court + '</h3>' + standingsTable(p) + courtStatus(p) +
-        '<button type="button" class="hub-btn" data-act="tab" data-view="' + p + '">Games &amp; scores</button></div>';
+    if (state.tournament.pools_finalized && D.seeds && D.seeds.ready) return renderPlayoffsHome();
+    var team = state.myTeam && D.teamById[state.myTeam];
+    var mine = team && POOLS.indexOf(team.pool) >= 0 ? team.pool : null;
+    var html = champions() + nextGameCard();
+    if (mine) {
+      html += poolPanel(mine) + '<p class="hub-legend">' + CUT_LEGEND + '</p>' +
+        '<h4 class="hub-other-label">Other pools</h4><div class="hub-grid">';
+      POOLS.forEach(function (p) { if (p !== mine) html += poolPanel(p); });
+      return html + '</div>';
+    }
+    html += '<div class="hub-grid">';
+    POOLS.forEach(function (p) { html += poolPanel(p); });
+    return html + '</div><p class="hub-legend">' + CUT_LEGEND + '</p>';
+  }
+
+  // One bracket game that can be played now, as a pool-style scoreline.
+  function bracketLine(g) {
+    var row = D.bracketRow[g.id];
+    var gv = row && gameView(row);
+    if (!gv) return '';
+    var can = !entryBlock(gv);
+    var mine = !!state.myTeam && (g.teamA === state.myTeam || g.teamB === state.myTeam);
+    var side = function (id) {
+      return '<span class="hub-sl-team' + (state.myTeam && id === state.myTeam ? ' is-me' : '') + '">' + esc(teamName(id)) + '</span>';
+    };
+    var mid = can ? '<span class="hub-sl-score' + (mine ? ' is-mine' : '') + '">Score</span>' : '<span class="hub-sl-vs">vs</span>';
+    var label = 'Enter score: ' + gameTitle(g.id) + ', ' + teamName(g.teamA) + ' vs ' + teamName(g.teamB);
+    var attrs = can ? ' data-act="open" data-id="' + esc(row.id) + '" role="button" tabindex="0" aria-label="' + esc(label) + '"' : '';
+    return '<div class="hub-sl' + (can ? ' is-open' : '') + '" data-mid="' + esc(row.id) + '"' + attrs + '>' +
+      '<div class="hub-sl-no">' + esc(gameShort(g.id)) + '</div>' +
+      '<div class="hub-sl-line">' + side(g.teamA) + '<span class="hub-sl-mid">' + mid + '</span>' + side(g.teamB) + '</div></div>';
+  }
+
+  function renderPlayoffsHome() {
+    var html = champions() + nextGameCard();
+    var ready = { winners: [], losers: [] };
+    var count = 0;
+    ['winners', 'losers'].forEach(function (kind) {
+      (D.bracketGames[kind] || []).forEach(function (g) {
+        if (g.status === 'ready') { ready[kind].push(g); count++; }
+      });
     });
-    html += '</div><p class="hub-legend">Teams above the dashed line move on to the winners bracket (pool winners get a bye). ' +
-      'Teams below it play in the losers bracket.</p>';
-    return html;
+    if (count) {
+      html += '<h3 class="hub-h3-count">Bracket games to play <span>' + count + ' ready</span></h3>';
+      [['winners', 'Winners bracket'], ['losers', 'Losers bracket']].forEach(function (k) {
+        if (!ready[k[0]].length) return;
+        html += '<div class="hub-sub-label">' + k[1] + '</div>';
+        ready[k[0]].forEach(function (g) { html += bracketLine(g); });
+      });
+    }
+    html += '<div class="hub-panel hub-to-brackets"><button type="button" class="hub-btn" data-act="tab" data-view="brackets">Full brackets</button></div>';
+    // Each pool on one line: its top three, linking to the full table.
+    html += '<h4 class="hub-other-label">Pool results</h4><div class="hub-pool-lines">';
+    POOLS.forEach(function (p) {
+      var st = D.standings[p];
+      var top = st.rows.slice(0, 3).map(function (r) {
+        var me = state.myTeam && r.teamId === state.myTeam;
+        return '<span class="hub-pool-line-team' + (r.rank === 1 ? ' is-first' : '') + (me ? ' is-me' : '') + '">' + r.rank + ' ' + esc(teamName(r.teamId)) + '</span>';
+      }).join(' <span class="hub-muted">·</span> ');
+      html += '<button type="button" class="hub-pool-line" data-act="tab" data-view="' + p + '">' +
+        '<span class="hub-pool-line-head"><span>Pool ' + p + (st.complete ? ' · final' : '') + '</span><span class="hub-pool-line-go">Table</span></span>' +
+        '<span class="hub-pool-line-top">' + top + '</span></button>';
+    });
+    return html + '</div>';
   }
 
   // One game as a compact card: number, both teams with scores, one action.
@@ -767,6 +861,7 @@
     var court = (ms[0] && ms[0].court) || POOLS.indexOf(p) + 1;
     var html = '<h3>Pool ' + p + ' · Court ' + court + '</h3>' + standingsTable(p);
     var st = D.standings[p];
+    if (st.rows.length) html += '<p class="hub-legend">' + CUT_LEGEND + '</p>';
     if (st.needsManual) {
       html += '<div class="hub-notice"><span>This pool has a tie the rules cannot break. The host will decide.</span></div>';
     }
