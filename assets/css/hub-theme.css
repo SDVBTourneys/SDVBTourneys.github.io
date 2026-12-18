@@ -212,10 +212,17 @@
 .hub-modal .hub-entry-actions button[data-act="cancel"] { border: 0; background: none; color: var(--mute) !important; }
 .hub-modal .hub-entry-actions button[data-act="cancel"]:hover { color: #fff !important; }
 
-/* Team picker */
-.hub-modal button.hub-picker-team { border: 1px solid var(--line); border-radius: 4px; background: none; font-weight: 400; font-size: 0.95em; }
-.hub-modal button.hub-picker-team:hover { border-color: rgba(255, 255, 255, 0.7); background: none; }
-.hub-modal button.hub-picker-team.is-current { border-color: var(--acc); background: none; box-shadow: none; color: var(--acc) !important; font-weight: 600; }
+/* Team picker: one ruled list per pool, A to Z. Your current team is an
+   orange name, nothing else. */
+.hub-picker-pool { margin-bottom: 1.4em; }
+.hub-picker-pool h4 { margin-bottom: 0.2em; color: var(--mute); }
+.hub-picker-teams { display: block; }
+.hub-modal button.hub-picker-team {
+  display: block; width: 100%; padding: 0 0.1em; border: 0; border-bottom: 1px solid var(--line); border-radius: 0;
+  background: none; box-shadow: none; font-weight: 400; font-size: 1em; letter-spacing: 0; text-transform: none;
+}
+.hub-modal button.hub-picker-team:hover { border-color: rgba(255, 255, 255, 0.5); background: none; }
+.hub-modal button.hub-picker-team.is-current { border-color: var(--line); background: none; box-shadow: none; color: var(--acc) !important; }
 .hub-modal button.hub-picker-skip { color: var(--mute); }
 
 /* Navigation (computers): outlined bar with dividers; an accent underline

@@ -835,18 +835,18 @@
     if (isSwiss()) {
       html += '<div class="hub-picker-teams">';
       state.teams.slice().sort(function (a, b) { return a.name.localeCompare(b.name); }).forEach(function (t) {
-        html += '<button type="button" class="hub-picker-team' + (t.id === state.myTeam ? ' is-current' : '') +
+        html += '<button type="button" class="hub-picker-team' + (t.id === state.myTeam ? ' is-current" aria-current="true' : '') +
           '" data-act="pick-team" data-id="' + esc(t.id) + '">' + esc(t.name) + '</button>';
       });
       return html + '</div></div>';
     }
     POOLS.forEach(function (pool) {
       var ts = state.teams.filter(function (t) { return t.pool === pool; })
-        .sort(function (a, b) { return (a.slot || 0) - (b.slot || 0) || a.name.localeCompare(b.name); });
+        .sort(function (a, b) { return a.name.localeCompare(b.name); });
       if (!ts.length) return;
       html += '<div class="hub-picker-pool"><h4>Pool ' + pool + '</h4><div class="hub-picker-teams">';
       ts.forEach(function (t) {
-        html += '<button type="button" class="hub-picker-team' + (t.id === state.myTeam ? ' is-current' : '') +
+        html += '<button type="button" class="hub-picker-team' + (t.id === state.myTeam ? ' is-current" aria-current="true' : '') +
           '" data-act="pick-team" data-id="' + esc(t.id) + '">' + esc(t.name) + '</button>';
       });
       html += '</div></div>';
