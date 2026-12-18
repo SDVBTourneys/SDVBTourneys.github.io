@@ -234,9 +234,6 @@
 .hub-ap-line { display: block; }
 .hub-ap-amp { color: var(--mute); }
 .hub-ap-rec { display: block; margin-top: 0.25em; color: var(--mute); font-size: max(12px, 0.8em); white-space: nowrap; }
-.hub table.hub-ap tr.hub-ap-now-head > *, .hub table.hub-ap tr.hub-ap-now > * { border-bottom: 0; }
-.hub table.hub-ap tr.hub-ap-now-head td { padding: 0.9em 0.25em 0.1em; color: var(--sys); font-size: max(12px, 0.75em); font-weight: 600; letter-spacing: 0.2em; text-transform: uppercase; }
-.hub table.hub-ap tr.hub-ap-now td { padding-top: 0.1em; color: var(--mute); font-size: max(12.5px, 0.85em); line-height: 1.3; }
 
 /* Home before the host adds teams */
 .hub-setup-line { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 1em 0; }

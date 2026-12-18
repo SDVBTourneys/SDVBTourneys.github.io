@@ -875,7 +875,7 @@
 
   // Home during pool play: every pool in one table, a column per pool and a
   // row per place, so anyone can compare the pools at a glance. Each pool's
-  // name opens its page; the last row says what is on each court now.
+  // name opens its page.
   // Once the brackets are set, Home leads with the bracket games instead.
   function renderHome() {
     if (isSwiss()) return renderSwissHome();
@@ -894,11 +894,6 @@
     if (at < 0) return esc(name);
     return '<span class="hub-ap-line">' + esc(name.slice(0, at)) + '</span>' +
       '<span class="hub-ap-line"><span class="hub-ap-amp">&amp;</span> ' + esc(name.slice(at + 3)) + '</span>';
-  }
-
-  function firstName(id) {
-    var name = teamName(id), at = name.indexOf(' & ');
-    return esc(at < 0 ? name : name.slice(0, at));
   }
 
   // The dashed rule under 3rd place (top 3 go to the winners bracket), as
@@ -949,16 +944,6 @@
       });
       html += '</tr>';
       if (i === 2) html += apCutRow([anyStarted].concat(POOLS.map(function (p) { return started[p]; })));
-    }
-    // What is on each court now: the first unscored game, in schedule order.
-    var nows = POOLS.map(function (p) {
-      var m = (D.poolMatches[p] || []).filter(function (x) { return !hasScore(x); })[0];
-      return m ? firstName(m.team_a) + '<br>v ' + firstName(m.team_b) : '';
-    });
-    if (nows.some(Boolean)) {
-      html += '<tr class="hub-ap-now-head"><td></td><td colspan="' + POOLS.length + '">Now</td></tr><tr class="hub-ap-now"><td></td>';
-      nows.forEach(function (n) { html += '<td>' + n + '</td>'; });
-      html += '</tr>';
     }
     return html + '</tbody></table>';
   }
