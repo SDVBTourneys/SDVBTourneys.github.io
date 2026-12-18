@@ -613,3 +613,34 @@ test('Swiss brackets: 8 seeds each, 1v8 4v5 2v7 3v6, and a full tournament resol
   const top = d.seeds.winnersSeeds.slice(0, 2).map((id) => d.swiss.standings.rows.find((r) => r.teamId === id));
   assert.ok(top.every((r) => r.l === 0));
 });
+
+test('playoff courts: winners on 1-2, losers on 3-4, each round split, host can override', () => {
+  const s = L.seedBrackets(fourPools());
+  const templates = { winners: L.bracketTemplate('winners'), losers: L.bracketTemplate('losers') };
+  const games = {
+    winners: L.resolveBracket(L.buildBracket('winners', s.winnersSeeds, s.poolOf), {}),
+    losers: L.resolveBracket(L.buildBracket('losers', s.losersSeeds, s.poolOf), {})
+  };
+  let sched = L.playoffSchedule(templates, games, {});
+  const court = (id) => sched.byGame[id].court;
+  assert.deepEqual(['W-R1-1', 'W-R1-2', 'W-R1-3', 'W-R1-4'].map(court), [1, 1, 2, 2]);
+  assert.deepEqual(['W-QF-1', 'W-QF-4', 'W-SF-1', 'W-SF-2', 'W-F'].map(court), [1, 2, 1, 2, 1]);
+  assert.deepEqual(['L-QF-1', 'L-QF-2', 'L-QF-3', 'L-QF-4', 'L-SF-2', 'L-F'].map(court), [3, 3, 4, 4, 4, 3]);
+  assert.ok(sched.byGame['W-F'].auto);
+  // Only ready games queue, in round order: round 1 before the quarterfinals.
+  const q = (c) => sched.courts.find((x) => x.court === c).queue;
+  assert.deepEqual(q(1), ['W-R1-1', 'W-R1-2']);
+  assert.deepEqual(q(3), ['L-QF-1', 'L-QF-2']);
+
+  // The host moves L-QF-2 to court 1: it joins that queue and leaves court 3.
+  sched = L.playoffSchedule(templates, games, { 'L-QF-2': { court: 1 } });
+  assert.equal(sched.byGame['L-QF-2'].court, 1);
+  assert.equal(sched.byGame['L-QF-2'].auto, false);
+  assert.deepEqual(q(1), ['W-R1-1', 'W-R1-2', 'L-QF-2']);
+  assert.deepEqual(q(3), ['L-QF-1']);
+
+  // Swiss brackets: quarterfinals split the same way.
+  const sw = { winners: L.bracketTemplate('winners', 'swiss'), losers: L.bracketTemplate('losers', 'swiss') };
+  const sched2 = L.playoffSchedule(sw, { winners: [], losers: [] }, {});
+  assert.deepEqual(['W-QF-1', 'W-QF-2', 'W-QF-3', 'W-QF-4', 'W-F'].map((id) => sched2.byGame[id].court), [1, 1, 2, 2, 1]);
+});

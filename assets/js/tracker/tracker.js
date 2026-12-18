@@ -605,11 +605,29 @@
     return found;
   }
 
-  // Pool games: "Game 1 · Pool A · Court 3". Playoffs: the round, and the
-  // court once the host has set one.
+  // A bracket game's court: the one the host set, or its default
+  // (L.playoffSchedule).
+  function playoffCourt(id) {
+    var p = D.playoffs && D.playoffs.byGame[id];
+    return p ? p.court : null;
+  }
+  function playoffQueue(id) {
+    var c = playoffCourt(id);
+    var pc = D.playoffs ? D.playoffs.courts.filter(function (x) { return x.court === c; })[0] : null;
+    return pc ? pc.queue : [];
+  }
+  // "QF1", or "Losers QF1" where a court mixes both brackets.
+  function bracketCode(id, withKind) {
+    return (withKind ? (id.charAt(0) === 'W' ? 'Winners ' : 'Losers ') : '') + gameShort(id);
+  }
+
+  // Pool games: "Game 1 · Pool A · Court 3". Playoffs: the round and court.
   function nextGameLabel(gv) {
     if (gv.row.stage === 'swiss') return 'Round ' + gv.row.swiss_round + ' · Game ' + gv.row.game_number + (gv.row.court ? ' · Court ' + gv.row.court : '');
-    if (gv.row.stage !== 'pool') return roundName(gv.bracketId) + (gv.row.court ? ' · Court ' + gv.row.court : '');
+    if (gv.row.stage !== 'pool') {
+      var court = playoffCourt(gv.bracketId);
+      return roundName(gv.bracketId) + (court ? ' · Court ' + court : '');
+    }
     return 'Game ' + gv.row.game_number + ' · Pool ' + gv.row.pool + (gv.row.court ? ' · Court ' + gv.row.court : '');
   }
 
@@ -648,8 +666,14 @@
       var suffix = (nth % 100 >= 11 && nth % 100 <= 13) ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[nth % 10] || 'th');
       return { text: k <= 0 ? 'Next up, on the first free court' : nth + suffix + ' in line for a free court', label: label };
     }
-    // Bracket games get a court only if the host sets one.
-    return { text: m.court ? '' : 'Court to be announced', label: nextGameLabel(gv) };
+    // Bracket games: each court plays its ready games in order.
+    var queue = playoffQueue(gv.bracketId);
+    var i = queue.indexOf(gv.bracketId);
+    var text = '';
+    if (i === 0) text = 'On court now';
+    else if (i === 1) text = 'Next up, after ' + bracketCode(queue[0], queue[0].charAt(0) !== gv.bracketId.charAt(0));
+    else if (i > 1) text = i + ' games before yours';
+    return { text: text, label: nextGameLabel(gv) };
   }
 
   // When your team has no game to play right now: why, and what comes next.
@@ -870,7 +894,8 @@
   }
 
   // One bracket game that can be played now, as a pool-style scoreline.
-  function bracketLine(g) {
+  // when: 'Now' or 'Next' on Home's per-court list.
+  function bracketLine(g, when, withKind) {
     var row = D.bracketRow[g.id];
     var gv = row && gameView(row);
     if (!gv) return '';
@@ -883,7 +908,8 @@
     var label = 'Enter score: ' + gameTitle(g.id) + ', ' + teamName(g.teamA) + ' vs ' + teamName(g.teamB);
     var attrs = can ? ' data-act="open" data-id="' + esc(row.id) + '" role="button" tabindex="0" aria-label="' + esc(label) + '"' : '';
     return '<div class="hub-sl' + (can ? ' is-open' : '') + '" data-mid="' + esc(row.id) + '"' + attrs + '>' +
-      '<div class="hub-sl-no">' + esc(gameShort(g.id)) + '</div>' +
+      '<div class="hub-sl-no">' + (when ? '<span class="hub-sl-when' + (when === 'Now' ? ' is-now' : '') + '">' + when + '</span> · ' : '') +
+        esc(bracketCode(g.id, withKind)) + '</div>' +
       '<div class="hub-sl-line">' + side(g.teamA) + '<span class="hub-sl-mid">' + mid + '</span>' + side(g.teamB) + '</div></div>';
   }
 
@@ -913,19 +939,21 @@
   // game, the bracket games ready to play, and a link to the brackets.
   function bracketHomeTop() {
     var html = champions() + nextGameCard();
-    var ready = { winners: [], losers: [] };
-    var count = 0;
+    var byId = {};
     ['winners', 'losers'].forEach(function (kind) {
-      (D.bracketGames[kind] || []).forEach(function (g) {
-        if (g.status === 'ready') { ready[kind].push(g); count++; }
-      });
+      (D.bracketGames[kind] || []).forEach(function (g) { byId[g.id] = g; });
     });
+    var courts = (D.playoffs ? D.playoffs.courts : []).filter(function (c) { return c.queue.length; });
+    var count = courts.reduce(function (n, c) { return n + c.queue.length; }, 0);
     if (count) {
       html += '<h3 class="hub-h3-count">Bracket games to play <span>' + count + ' ready</span></h3>';
-      [['winners', 'Winners bracket'], ['losers', 'Losers bracket']].forEach(function (k) {
-        if (!ready[k[0]].length) return;
-        html += '<div class="hub-sub-label">' + k[1] + '</div>';
-        ready[k[0]].forEach(function (g) { html += bracketLine(g); });
+      // One group per court, games in the order they play: the first is on
+      // now, the second is next.
+      courts.forEach(function (c) {
+        var kinds = c.queue.map(function (id) { return id.charAt(0); });
+        var mixed = kinds.some(function (k) { return k !== kinds[0]; });
+        html += '<div class="hub-sub-label">Court ' + c.court + (mixed ? '' : kinds[0] === 'W' ? ' · Winners bracket' : ' · Losers bracket') + '</div>';
+        c.queue.forEach(function (id, i) { html += bracketLine(byId[id], i === 0 ? 'Now' : i === 1 ? 'Next' : '', mixed); });
       });
     }
     return html + '<div class="hub-panel hub-to-brackets"><button type="button" class="hub-btn" data-act="tab" data-view="brackets">Full brackets</button></div>';
@@ -1468,6 +1496,8 @@
       '<div class="hub-tree-head"><span>' + esc(gameShort(g.id)) + '</span>' + mark + '</div>' +
       treeSide(g.teamA, tplGame.a, g.scoreA, scored && g.scoreA > g.scoreB) +
       treeSide(g.teamB, tplGame.b, g.scoreB, scored && g.scoreB > g.scoreA) +
+      // Where it's played, until it has a score.
+      (!scored && playoffCourt(g.id) ? '<div class="hub-tree-court">Court ' + playoffCourt(g.id) + '</div>' : '') +
       '</div>';
   }
 

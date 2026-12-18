@@ -737,3 +737,9 @@ html.hub-modal-open .hub-toast { visibility: hidden; }
 @media (max-width: 736px) {
   .hub-modal { align-items: flex-start; padding-top: max(1rem, env(safe-area-inset-top)); }
 }
+
+/* Home's per-court bracket list: "Now" in the app's blue, "Next" muted. */
+.hub-sl-when { font-weight: 600; letter-spacing: 0.15em; text-transform: uppercase; }
+.hub-sl-when.is-now { color: var(--sys); }
+/* A bracket card's court, under the teams (muted, like other details). */
+.hub-tree-court { margin-top: 0.25em; font-size: max(12px, 0.75em); color: var(--mute); }

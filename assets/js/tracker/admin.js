@@ -516,9 +516,21 @@
       return POOLS.indexOf(S.gameFilter) >= 0 ? (m.stage === 'pool' && m.pool === S.gameFilter) : m.stage === S.gameFilter;
     });
     if (POOLS.indexOf(S.gameFilter) >= 0 || swissRound) list.sort(function (a, b) { return a.game_number - b.game_number; });
-    else list.sort(function (a, b) { return a.bracket_game < b.bracket_game ? -1 : 1; });
+    else {
+      // Bracket games in play order: round by round, then by default court.
+      var order = L.playoffSchedule(D.templates, {}, {}).byGame;
+      var key = function (m) { var o = order[m.bracket_game]; return o ? o.order * 10 + o.court : 1e9; };
+      list.sort(function (a, b) { return key(a) - key(b); });
+    }
     if (!list.length) return html + '<p class="hub-muted">No games here yet.</p>';
     html += '<p class="hub-muted">Changes made here are logged and bypass the event code and the locks.</p>';
+    var bracketTab = S.gameFilter === 'winners' || S.gameFilter === 'losers';
+    // Default courts (winners 1-2, losers 3-4); "Auto" keeps the default.
+    var autoCourt = bracketTab ? L.playoffSchedule(D.templates, {}, {}).byGame : null;
+    if (bracketTab) {
+      html += '<p class="hub-muted">Each bracket game has a court: by default winners play on courts 1 and 2, losers on 3 and 4, ' +
+        'in round order. Change a court below; players see each court\'s game on now and the one up next.</p>';
+    }
     if (swissRound && swissRound < D.swiss.currentRound) {
       html += '<p class="hub-muted">Round ' + (swissRound + 1) + ' has already been drawn. Changing a score here updates the standings, ' +
         'but games already drawn keep their pairings.</p>';
@@ -531,6 +543,13 @@
         '<div class="' + (scored && m.score_b > m.score_a ? 'is-win' : '') + '"><span>' + esc(gi.b) + '</span><span class="hub-score">' + (scored ? m.score_b : '') + '</span></div>' +
         ((m.is_forfeit ? '<span class="hub-tag">Forfeit</span>' : '') + (m.edit_count > 0 ? '<span class="hub-tag">Edited ' + m.edit_count + 'x</span>' : '')) + '</div>' +
         '<div class="hub-game-act">' + (gi.ready ? '<button type="button" data-act="game-edit" data-id="' + esc(m.id) + '">' + (scored ? 'Change' : 'Enter') + '</button>' : '<span class="hub-why">Waiting on earlier games.</span>') + '</div></div>';
+      if (bracketTab && !scored && autoCourt[m.bracket_game]) {
+        var def = autoCourt[m.bracket_game].court;
+        html += '<div class="hub-court-pick"><label>Court <select class="hub-select" data-court-for="' + esc(m.id) + '">' +
+          '<option value=""' + (m.court ? '' : ' selected') + '>Auto (court ' + def + ')</option>' +
+          [1, 2, 3, 4].map(function (c) { return '<option value="' + c + '"' + (m.court === c ? ' selected' : '') + '>Court ' + c + '</option>'; }).join('') +
+          '</select></label></div>';
+      }
       if (S.editId === m.id && gi.ready) {
         html += '<div class="hub-entry"><div class="hub-entry-scores">' +
           '<label>' + esc(gi.a) + '<input id="gm-a" type="text" inputmode="numeric" value="' + (scored ? m.score_a : '') + '"></label>' +
@@ -1064,6 +1083,13 @@
   }
 
   function onChange(ev) {
+    var courtFor = ev.target.getAttribute && ev.target.getAttribute('data-court-for');
+    if (courtFor) {
+      var c = ev.target.value ? parseInt(ev.target.value, 10) : null;
+      act(function () { return request('/rest/v1/matches?id=eq.' + encodeURIComponent(courtFor), 'PATCH', { court: c }); },
+        c ? 'Moved to court ' + c + '.' : 'Back to its default court.');
+      return;
+    }
     if (ev.target.id === 'adm-tournament') {
       S.tid = ev.target.value;
       S.editId = null;
