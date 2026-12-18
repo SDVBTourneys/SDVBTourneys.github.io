@@ -33,6 +33,7 @@
     lastPool: null,
     dataVersion: null,
     anim: { view: 0, step: null, seg: null, chip: null },
+    poolMenu: false,
     scoreSeen: null,
     bracketStart: {},
     showAllLeft: {},
@@ -1147,7 +1148,9 @@
         } else {
           var games = byRec[w + '-' + l] || [];
           html += '<div class="hub-sw-group" data-rec="' + w + '-' + l + '"><div class="hub-sw-title"><span>' + rec + '</span></div><div class="hub-sw-games">';
-          for (var k = 0; k < Math.max(size, games.length); k++) html += swissCard(games[k]);
+          // A round not drawn yet: one line per record, not a box per game.
+          if (!games.length) html += futureCard('', c > 0 ? 'Drawn after ' + SWISS_COLS[c - 1].title.toLowerCase() : 'Not drawn yet');
+          else for (var k = 0; k < Math.max(size, games.length); k++) html += swissCard(games[k]);
           html += '</div></div>';
         }
       });
@@ -1361,9 +1364,17 @@
     var name;
     if (team) name = esc(teamName(team));
     else if (side.seed) name = '<span class="hub-slot">Seed ' + side.seed + '</span>';
+    else if (side.winnerOf) name = '<span class="hub-slot">Winner of ' + esc(gameShort(side.winnerOf)) + '</span>';
     else name = '<span class="hub-slot">TBD</span>';
     return '<div class="hub-tree-team' + (won ? ' is-win' : '') + (team && team === state.myTeam ? ' is-me' : '') + '"><span class="hub-name">' + name + '</span>' +
       '<span class="hub-score">' + (score === null || score === undefined ? '' : score) + '</span></div>';
+  }
+
+  // A game whose teams aren't known yet: one dashed line saying where they
+  // come from, in place of two TBD rows.
+  function futureCard(head, feed) {
+    return '<div class="hub-tree-card is-future">' + (head ? '<div class="hub-tree-head"><span>' + esc(head) + '</span></div>' : '') +
+      '<div class="hub-tree-feed">' + esc(feed) + '</div></div>';
   }
 
   function treeCard(tplGame) {
@@ -1371,6 +1382,9 @@
     (D.bracketGames[tplGame.id.charAt(0) === 'W' ? 'winners' : 'losers'] || []).forEach(function (x) { if (x.id === tplGame.id) g = x; });
     var row = D.bracketRow[tplGame.id];
     if (!g) return '<div class="hub-tree-card"></div>';
+    if (!g.teamA && !g.teamB && tplGame.a.winnerOf && tplGame.b.winnerOf) {
+      return futureCard(gameShort(g.id), 'Winners of ' + gameShort(tplGame.a.winnerOf) + ' and ' + gameShort(tplGame.b.winnerOf));
+    }
     var scored = g.scoreA !== null && g.scoreA !== undefined;
     var mine = state.myTeam && (g.teamA === state.myTeam || g.teamB === state.myTeam);
     var gv = row && gameView(row);
@@ -1906,13 +1920,23 @@
 
   // The thumb is drawn at the old position (--i) and moved to data-to after
   // the page is built, so the browser animates the slide.
-  function segHtml(withIcons) {
+  // inBar: the phone's bottom bar. There, on a pool page, the Pools tab
+  // names the pool and opens a short list of the four (S2), in place of a
+  // second bar of pool buttons.
+  function segHtml(withIcons, inBar) {
     var cur = sectionIndex(state.view);
+    var poolHere = inBar && POOLS.indexOf(state.view) >= 0;
     var from = state.anim.seg === null ? cur : state.anim.seg;
     var html = '<div class="hub-seg' + (withIcons ? ' has-icons' : '') + '">' +
       '<span class="hub-seg-thumb" aria-hidden="true" style="--i:' + from + '"' + (from !== cur ? ' data-to="' + cur + '"' : '') + '></span>';
     sections().forEach(function (it, i) {
       var on = i === cur;
+      if (poolHere && it[0] === 'pools') {
+        html += '<button type="button" class="hub-seg-item is-active is-pool" data-act="pool-menu" aria-current="page" aria-expanded="' +
+          (state.poolMenu ? 'true' : 'false') + '" aria-controls="hub-pool-menu" aria-label="Pool ' + state.view + ': choose a pool">' +
+          '<span class="hub-seg-label">Pool ' + state.view + '</span><span class="fa fa-angle-' + (state.poolMenu ? 'down' : 'up') + ' hub-seg-caret" aria-hidden="true"></span></button>';
+        return;
+      }
       html += '<button type="button" class="hub-seg-item' + (on ? ' is-active' : '') + '" data-act="tab" data-view="' + it[0] + '"' +
         (on ? ' aria-current="page"' : '') + '>' +
         (withIcons ? '<span class="fa ' + it[2] + '" aria-hidden="true"></span>' : '') +
@@ -1927,18 +1951,16 @@
     var html = '<div id="hub-navmark"></div>';
     if (phone) return html; // phones: everything is in the bottom bar
     html += '<nav class="hub-nav" id="hub-nav" aria-label="Tournament Hub">' + segHtml(false);
-    if (inPool) html += chipsHtml(false);
+    if (inPool) html += chipsHtml();
     return html + '</nav>';
   }
 
-  // Pool A-D. On computers a row of chips under the bar; on phones a slim
-  // row that slides up out of the bottom bar.
-  function chipsHtml(slim) {
+  // Pool A-D: on computers a row of chips under the bar. (Phones use the
+  // pool list in the bottom bar, poolMenuHtml.)
+  function chipsHtml() {
     var cur = POOLS.indexOf(state.view);
     var from = state.anim.chip === null ? cur : state.anim.chip;
-    // The slim row slides up only when you arrive at Pools from another section.
-    var entering = slim && state.anim.seg !== null && state.anim.seg !== 1;
-    var html = '<div class="hub-chips' + (slim ? ' is-slim' : '') + (entering ? ' is-entering' : '') + '" role="group" aria-label="Pools">' +
+    var html = '<div class="hub-chips" role="group" aria-label="Pools">' +
       '<span class="hub-chip-thumb" aria-hidden="true" style="--i:' + from + '"' + (from !== cur ? ' data-to="' + cur + '"' : '') + '></span>';
     POOLS.forEach(function (p) {
       var on = state.view === p;
@@ -1946,6 +1968,29 @@
         (on ? ' aria-current="page"' : '') + '>Pool ' + p + '</button>';
     });
     return html + '</div>';
+  }
+
+  // The list the phone's Pools tab opens: each pool with its court and how
+  // far along it is.
+  function poolMenuHtml() {
+    var html = '<div class="hub-pool-menu" id="hub-pool-menu" role="group" aria-label="Pools">';
+    POOLS.forEach(function (p) {
+      var on = state.view === p;
+      var ms = D.poolMatches[p] || [];
+      var court = (ms[0] && ms[0].court) || POOLS.indexOf(p) + 1;
+      html += '<button type="button" class="hub-pool-menu-item' + (on ? ' is-active' : '') + '" data-act="tab" data-view="' + p + '"' +
+        (on ? ' aria-current="page"' : '') + '><span class="hub-pool-menu-name">Pool ' + p + '</span> ' +
+        '<span class="hub-pool-menu-info">Court ' + court + ' · ' + ms.filter(hasScore).length + ' of ' + ms.length + ' played</span></button>';
+    });
+    return html + '</div>';
+  }
+
+  function setPoolMenu(on) {
+    if (!!state.poolMenu === on) return;
+    state.poolMenu = on;
+    renderTabbar();
+    var el = tabbar && tabbar.querySelector(on ? '.hub-pool-menu-item.is-active' : '.hub-seg-item.is-pool');
+    focusEl(el);
   }
 
   // Phones: the four sections live in a bar floating at the bottom of the
@@ -1957,7 +2002,9 @@
     tabbar.className = 'hub hub-tabbar';
     tabbar.setAttribute('aria-label', 'Tournament Hub');
     tabbar.hidden = true;
-    document.body.appendChild(tabbar);
+    // First on the page, so keyboard users reach the sections before the
+    // hub's content (it is fixed to the bottom of the screen either way).
+    document.body.insertBefore(tabbar, document.body.firstChild);
     tabbar.addEventListener('click', function (ev) {
       ev.stopPropagation(); // the template closes the hub on outside clicks
       onClick(ev);
@@ -1969,41 +2016,27 @@
     if (!on && !tabbar) return;
     ensureTabbar().hidden = !on;
     document.documentElement.classList.toggle('hub-tabbar-on', on);
-    if (!on) { tabbar.innerHTML = ''; document.documentElement.classList.remove('hub-tabbar-chips'); }
+    if (!on) tabbar.innerHTML = '';
   }
 
   function renderTabbar() {
     var on = state.open && phoneMq.matches && !!state.tournament;
     var inPool = on && POOLS.indexOf(state.view) >= 0;
+    if (!inPool) state.poolMenu = false;
     showTabbar(on);
-    document.documentElement.classList.toggle('hub-tabbar-chips', inPool);
-    if (on) tabbar.innerHTML = (inPool ? chipsHtml(true) : '') + segHtml(false);
-    // A new page starts with the pool row showing; data refreshes keep its state.
-    if (on && tuck.view !== state.view) { tuck.view = state.view; tuck.y = window.pageYOffset || 0; tuck.run = 0; setTucked(false); }
+    if (on) tabbar.innerHTML = (state.poolMenu ? poolMenuHtml() : '') + segHtml(false, true);
   }
 
-  // On long pool pages the pool row tucks behind the bar while you scroll
-  // down, and comes back when you scroll up or reach the top or bottom.
-  // Short pages (early in a tournament) never tuck: there's nothing to gain.
-  var TUCK_MIN_PAGE = 400; // px the page must scroll before tucking is used
-  var TUCK_RUN = 32;       // px of steady scrolling one way before it reacts
-  var tuck = { view: null, y: 0, run: 0, on: false };
-  function setTucked(on) {
-    tuck.on = on;
-    if (tabbar) tabbar.classList.toggle('is-tucked', on);
-  }
-  window.addEventListener('scroll', function () {
-    if (!tabbar || tabbar.hidden || !document.documentElement.classList.contains('hub-tabbar-chips')) return;
-    var y = window.pageYOffset || 0;
-    var room = document.documentElement.scrollHeight - window.innerHeight;
-    var dy = y - tuck.y;
-    tuck.y = y;
-    if (room < TUCK_MIN_PAGE || y < 60 || y > room - 40) { tuck.run = 0; if (tuck.on) setTucked(false); return; }
-    // Count steady movement in one direction; a change of direction starts over.
-    tuck.run = (dy > 0) === (tuck.run > 0) ? tuck.run + dy : dy;
-    if (tuck.run > TUCK_RUN && !tuck.on) setTucked(true);
-    else if (tuck.run < -TUCK_RUN && tuck.on) setTucked(false);
-  }, { passive: true });
+  // The pool list closes on a tap anywhere else, or on Escape.
+  document.addEventListener('click', function (ev) {
+    if (state.poolMenu && tabbar && !tabbar.contains(ev.target)) setPoolMenu(false);
+  }, true);
+  window.addEventListener('keyup', function (ev) {
+    if (state.poolMenu && (ev.key === 'Escape' || ev.keyCode === 27)) {
+      ev.stopImmediatePropagation();
+      setPoolMenu(false);
+    }
+  }, true);
 
   if (phoneMq.addEventListener) phoneMq.addEventListener('change', function () { if (state.open) render(); });
   else if (phoneMq.addListener) phoneMq.addListener(function () { if (state.open) render(); });
@@ -2054,7 +2087,11 @@
     if (!btn || !(root.contains(btn) || (modal && modal.contains(btn)) || (tabbar && tabbar.contains(btn)))) return;
     var act = btn.getAttribute('data-act');
     if (act === 'tab') {
+      state.poolMenu = false;
       goTo(btn.getAttribute('data-view'));
+      renderTabbar();
+    } else if (act === 'pool-menu') {
+      setPoolMenu(!state.poolMenu);
     } else if (act === 'open') {
       openEntry(btn.getAttribute('data-id'));
     } else if (act === 'cancel') {
