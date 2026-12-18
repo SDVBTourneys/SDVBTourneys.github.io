@@ -924,13 +924,14 @@
       '<table class="hub-ap"><thead><tr><th scope="col"><span class="hub-sr">Place</span></th>';
     POOLS.forEach(function (p) {
       var ms = D.poolMatches[p] || [];
-      // No court here: a pool always plays on one court, and its page says which.
+      var court = (ms[0] && ms[0].court) || POOLS.indexOf(p) + 1;
       var played = ms.filter(hasScore).length;
       var progress = !ms.length ? '' : played < ms.length ? played + '/' + ms.length + ' played' :
         state.tournament.pools_finalized ? 'Final' : 'All played';
       html += '<th scope="col"><button type="button" class="hub-ap-pool" data-act="tab" data-view="' + p + '"' +
         ' aria-label="Open Pool ' + p + '"><span class="hub-ap-name">Pool ' + p + '</span></button>' +
-        (progress ? '<span class="hub-ap-sub">' + progress + '</span>' : '') + '</th>';
+        '<span class="hub-ap-sub">Court ' + court + '</span>' +
+        (progress ? '<span class="hub-ap-sub hub-ap-progress">' + progress + '</span>' : '') + '</th>';
     });
     html += '</tr></thead><tbody>';
     for (var i = 0; i < depth; i++) {
