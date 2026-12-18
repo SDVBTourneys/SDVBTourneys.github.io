@@ -907,7 +907,10 @@
       html += '<td colspan="' + n + '"' + (on[k] ? ' class="hub-cut-line"' : '') + '></td>';
       k += n;
     }
-    return html + '</tr>';
+    html += '</tr>';
+    if (!on[0]) return html;
+    return html + '<tr class="hub-ap-cutlabel"><td colspan="' + on.length + '"><span class="hub-cut-in"><span>\u2191 Winners bracket</span>' +
+      '<span>Losers bracket \u2193</span></span></td></tr>';
   }
 
   function allPools() {
@@ -945,7 +948,7 @@
       html += '</tr>';
       if (i === 2) html += apCutRow([anyStarted].concat(POOLS.map(function (p) { return started[p]; })));
     }
-    return html + '</tbody></table>';
+    return html + '</tbody></table>' + (anyStarted ? howTies() : '');
   }
 
   // One bracket game that can be played now, as a pool-style scoreline.
