@@ -164,6 +164,7 @@
       });
   }
 
+  var PULSE_MS = 4000; // two 2s pulses
   function refresh() {
     state.polls++;
     return loadAll().then(function (data) {
@@ -172,6 +173,9 @@
       state.updatedAt = new Date();
       var sig = JSON.stringify(data);
       var changed = sig !== state.sig;
+      // The live dot pulses briefly when new data arrives (not on the first
+      // load), then stays still.
+      if (changed && state.sig) state.pulseUntil = Date.now() + PULSE_MS;
       state.sig = sig;
       state.tournament = data.tournament;
       state.teams = data.teams;
@@ -1802,7 +1806,8 @@
     if (state.error) {
       return '<span class="hub-chip is-bad">' + esc(state.error) + ' <button type="button" data-act="refresh">Try again</button></span>';
     }
-    return '<span class="hub-chip"><span class="hub-live-dot" aria-hidden="true"></span>' + esc(updatedText()) + '</span>';
+    var pulse = state.pulseUntil && Date.now() < state.pulseUntil;
+    return '<span class="hub-chip"><span class="hub-live-dot' + (pulse ? ' is-pulse' : '') + '" aria-hidden="true"></span>' + esc(updatedText()) + '</span>';
   }
 
   function updatedText() {

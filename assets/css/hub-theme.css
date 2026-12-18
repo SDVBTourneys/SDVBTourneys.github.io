@@ -645,3 +645,8 @@ html.hub-modal-open .hub-toast { visibility: hidden; }
 .hub-tree-feed { margin-top: 0.15em; color: var(--mute); font-size: 0.9em; line-height: 1.35; }
 .hub-sw .hub-tree-card.is-future { opacity: 1; }
 .hub .hub-slot { font-style: normal; }
+
+/* Live dot: still by default; two pulses when new scores arrive. */
+.hub .hub-live-dot { animation: none; }
+.hub .hub-live-dot.is-pulse { animation: hub-pulse-sys 2s ease-out 2; }
+@media (prefers-reduced-motion: reduce) { .hub .hub-live-dot.is-pulse { animation: none; } }
