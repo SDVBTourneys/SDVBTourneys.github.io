@@ -1983,12 +1983,14 @@
   // far along it is.
   function poolMenuHtml() {
     var html = '<div class="hub-pool-menu" id="hub-pool-menu" role="group" aria-label="Pools">';
+    var team = state.myTeam && D.teamById[state.myTeam];
     POOLS.forEach(function (p) {
-      var on = state.view === p;
+      var on = state.view === p, mine = !!team && team.pool === p;
       var ms = D.poolMatches[p] || [];
       var court = (ms[0] && ms[0].court) || POOLS.indexOf(p) + 1;
       html += '<button type="button" class="hub-pool-menu-item' + (on ? ' is-active' : '') + '" data-act="tab" data-view="' + p + '"' +
-        (on ? ' aria-current="page"' : '') + '><span class="hub-pool-menu-name">Pool ' + p + '</span> ' +
+        (on ? ' aria-current="page"' : '') + '><span class="hub-pool-menu-name' + (mine ? ' is-mine' : '') + '">Pool ' + p +
+        (mine ? '<span class="hub-sr"> (your pool)</span>' : '') + '</span> ' +
         '<span class="hub-pool-menu-info">Court ' + court + ' · ' + ms.filter(hasScore).length + ' of ' + ms.length + ' played</span></button>';
     });
     return html + '</div>';
