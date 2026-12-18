@@ -616,9 +616,14 @@
     var pc = D.playoffs ? D.playoffs.courts.filter(function (x) { return x.court === c; })[0] : null;
     return pc ? pc.queue : [];
   }
-  // "QF1", or "Losers QF1" where a court mixes both brackets.
+  // Spelled out for Home and the next-game card: "Quarterfinal 1", "Final",
+  // or "Losers semifinal 2" where a court mixes both brackets. The bracket
+  // cards keep the short codes (QF1).
   function bracketCode(id, withKind) {
-    return (withKind ? (id.charAt(0) === 'W' ? 'Winners ' : 'Losers ') : '') + gameShort(id);
+    var p = id.split('-');
+    var name = { R1: 'Round 1 game ' + p[2], QF: 'Quarterfinal ' + p[2], SF: 'Semifinal ' + p[2], F: 'Final' }[p[1]] || id;
+    if (!withKind) return name;
+    return (p[0] === 'W' ? 'Winners ' : 'Losers ') + name.charAt(0).toLowerCase() + name.slice(1);
   }
 
   // Pool games: "Game 1 · Pool A · Court 3". Playoffs: the round and court.
@@ -726,7 +731,14 @@
     return 'Out in the ' + bracket.toLowerCase().replace(' bracket', '') + ' ' + round + ': lost' + score + ' to ' + teamName(opp) + '.';
   }
 
+  // On Home the event code box comes after your next game: the code is only
+  // needed to enter a score, and the score pop-up asks for it too.
   function nextGameCard() {
+    var card = nextGameCore();
+    return state.view === 'home' ? card + unlockPanel() : card;
+  }
+
+  function nextGameCore() {
     if (!state.myTeam) {
       return state.view === 'home'
         ? '<p class="hub-muted hub-pick-hint">Playing today? <button type="button" class="hub-link" data-act="tab" data-view="team">Choose your team in My team</button> to see your next game.</p>'
@@ -823,18 +835,18 @@
     if (isSwiss()) {
       html += '<div class="hub-picker-teams">';
       state.teams.slice().sort(function (a, b) { return a.name.localeCompare(b.name); }).forEach(function (t) {
-        html += '<button type="button" class="hub-picker-team' + (t.id === state.myTeam ? ' is-current' : '') +
+        html += '<button type="button" class="hub-picker-team' + (t.id === state.myTeam ? ' is-current" aria-current="true' : '') +
           '" data-act="pick-team" data-id="' + esc(t.id) + '">' + esc(t.name) + '</button>';
       });
       return html + '</div></div>';
     }
     POOLS.forEach(function (pool) {
       var ts = state.teams.filter(function (t) { return t.pool === pool; })
-        .sort(function (a, b) { return (a.slot || 0) - (b.slot || 0) || a.name.localeCompare(b.name); });
+        .sort(function (a, b) { return a.name.localeCompare(b.name); });
       if (!ts.length) return;
       html += '<div class="hub-picker-pool"><h4>Pool ' + pool + '</h4><div class="hub-picker-teams">';
       ts.forEach(function (t) {
-        html += '<button type="button" class="hub-picker-team' + (t.id === state.myTeam ? ' is-current' : '') +
+        html += '<button type="button" class="hub-picker-team' + (t.id === state.myTeam ? ' is-current" aria-current="true' : '') +
           '" data-act="pick-team" data-id="' + esc(t.id) + '">' + esc(t.name) + '</button>';
       });
       html += '</div></div>';
@@ -972,7 +984,7 @@
     var tags = '';
     if (mine) tags += '<span class="hub-tag is-mine">Your game</span>';
     if (m.pending) tags += '<span class="hub-tag is-warn">Waiting to send</span>';
-    if (m.edit_count > 0) tags += '<span class="hub-tag">Edited</span>';
+    if (m.edit_count > 0) tags += '<span class="hub-tag">Score changed</span>';
     var act = '';
     var why = gv.teamA && gv.teamB ? entryBlock(gv) : 'Waiting on earlier games.';
     if (!why) {
@@ -1019,7 +1031,7 @@
     }
     var head = '#' + m.game_number + (tag ? ' · <span class="hub-sl-tag">' + tag + '</span>' : '');
     if (m.pending) head += ' <span class="hub-tag is-warn">Waiting to send</span>';
-    if (m.edit_count > 0) head += ' <span class="hub-tag">Edited</span>';
+    if (m.edit_count > 0) head += ' <span class="hub-tag">Score changed</span>';
     var label = (scored ? 'Edit score: ' : 'Enter score: ') + 'Game ' + m.game_number + ', ' + teamName(m.team_a) + ' vs ' + teamName(m.team_b);
     var attrs = can ? ' data-act="open" data-id="' + esc(m.id) + '" role="button" tabindex="0" aria-label="' + esc(label) + '"' : '';
     return '<div class="hub-sl' + (scored ? ' is-final' : '') + (can ? ' is-open' : '') + (m.pending ? ' is-pending' : '') + '" data-mid="' + esc(m.id) + '"' + attrs + '>' +
@@ -1120,7 +1132,7 @@
         var opp = flip ? m.team_a : m.team_b;
         var won = mine > theirs;
         var oppCls = 'hub-tb-opp' + (won ? ' is-lose' : ' is-win') + (state.myTeam && opp === state.myTeam ? ' is-me' : '');
-        var tags = (m.pending ? ' <span class="hub-tag is-warn">Waiting to send</span>' : '') + (m.edit_count > 0 ? ' <span class="hub-tag">Edited</span>' : '');
+        var tags = (m.pending ? ' <span class="hub-tag is-warn">Waiting to send</span>' : '') + (m.edit_count > 0 ? ' <span class="hub-tag">Score changed</span>' : '');
         var attrs = why ? '' : ' data-act="open" data-id="' + esc(m.id) + '" role="button" tabindex="0" aria-label="' +
           esc('Edit score: Game ' + m.game_number + ', ' + teamName(m.team_a) + ' vs ' + teamName(m.team_b)) + '"';
         html += '<div class="hub-tb-game' + (why ? '' : ' is-open') + (m.pending ? ' is-pending' : '') + '" data-mid="' + esc(m.id) + '"' + attrs + '>' +
@@ -1320,8 +1332,12 @@
     return html + '</tbody></table>' + swissTieNotes();
   }
 
-  var SWISS_LEGEND = 'Teams that reach 3 wins play in the winners bracket; teams that reach 3 losses play in the losers bracket. ' +
-    'Ranked by wins, then opponent wins (Opp W: the total wins of every team you have played, also called Buchholz), then point difference.';
+  // How Swiss ranking works, folded like "How ties are broken".
+  function swissHow() {
+    return '<details class="hub-how" data-how="swiss"' + (state.howOpen ? ' open' : '') + '><summary>How Swiss ranking works</summary>' +
+      '<p>3 wins: winners bracket. 3 losses: losers bracket.<br>' +
+      'Ranked by wins, then Opp W (the total wins of every team you played), then point differential.</p></details>';
+  }
 
   // The round being played, court by court.
   function swissNow() {
@@ -1373,7 +1389,7 @@
       html += '<div class="hub-panel"><h3>' + title + '</h3>' + swissNow() + '</div>';
     }
     html += '<div class="hub-panel"><h3>Standings</h3>' + swissTable() +
-      pendingNote('swiss') + '<p class="hub-legend">' + SWISS_LEGEND + '</p>' +
+      pendingNote('swiss') + swissHow() +
       '<button type="button" class="hub-btn" data-act="tab" data-view="swiss">Swiss bracket</button></div>';
     return html;
   }
@@ -1382,7 +1398,7 @@
     var sw = D.swiss;
     var html = swissBracket();
     if (!sw.rounds.length) html += '<p class="hub-muted">Round 1 has not been drawn yet.</p>';
-    html += '<h3>Standings</h3>' + swissTable() + pendingNote('swiss') + '<p class="hub-legend">' + SWISS_LEGEND + '</p>';
+    html += '<h3>Standings</h3>' + swissTable() + pendingNote('swiss') + swissHow();
     if (sw.standings.needsManual) {
       html += '<div class="hub-notice"><span>Some teams are tied on every number. The host will decide their seeds.</span></div>';
     }
@@ -1925,6 +1941,21 @@
     if (el) el.innerHTML = chipHtml();
   }
 
+  // Your team is shown in orange; screen readers hear "(your team)" after
+  // its name instead.
+  function markYourTeam() {
+    if (!state.myTeam) return;
+    var els = root.querySelectorAll('.is-me, tr.is-mine .hub-team');
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i].querySelector('.hub-name') || els[i];
+      if (el.querySelector('.hub-sr')) continue;
+      var sr = document.createElement('span');
+      sr.className = 'hub-sr';
+      sr.textContent = ' (your team)';
+      el.appendChild(sr);
+    }
+  }
+
   function render() {
     if (!root) return;
     if (state.loading) { root.innerHTML = '<p>Loading the tournament…</p>'; return; }
@@ -1942,7 +1973,7 @@
         : '<p>No tournament is active right now. Check back soon!</p>');
       return;
     }
-    html += navHtml() + unlockPanel();
+    html += navHtml() + (state.view === 'home' ? '' : unlockPanel());
     var dir = state.anim.view;
     html += '<div class="hub-view' + (dir ? (dir > 0 ? ' is-enter-next' : ' is-enter-prev') : '') + '">';
     // A view left over from a tournament of the other format.
@@ -1954,6 +1985,7 @@
     else if (state.view === 'brackets') html += renderBrackets();
     else html += renderTeam();
     root.innerHTML = html + '</div>';
+    markYourTeam();
     renderTabbar();
     drawSwissLines();
     slideThumbs();
@@ -2158,9 +2190,17 @@
     return state.lastPool || 'A';
   }
 
-  function goTo(view) {
+  // fromHistory: the back or forward button brought us here, so don't add
+  // another history entry.
+  function goTo(view, fromHistory) {
     if (view === 'pools') view = isSwiss() ? 'swiss' : POOLS.indexOf(state.view) >= 0 ? state.view : defaultPool();
     if (view === state.view) return;
+    // Each hub page is its own history entry (same #hub address, the page
+    // kept in history.state), so Back steps through the hub, and a reloaded
+    // tab opens where it was.
+    if (!fromHistory && window.history && window.history.pushState) {
+      try { window.history.pushState({ hubView: view }, '', window.location.href); } catch (e) { /* not essential */ }
+    }
     if (POOLS.indexOf(view) >= 0) state.lastPool = view;
     var fromSec = sectionIndex(state.view);
     var toSec = sectionIndex(view);
@@ -2201,6 +2241,11 @@
       goTo(btn.getAttribute('data-view'));
       renderTabbar();
       var to = btn.getAttribute('data-scroll') && root.querySelector(btn.getAttribute('data-scroll'));
+      // Opening the Swiss tab: bring your latest game into view.
+      if (!to && state.view === 'swiss') {
+        var mineCards = root.querySelectorAll('.hub-sw .hub-tree-card.is-mine');
+        to = mineCards.length ? mineCards[mineCards.length - 1] : null;
+      }
       if (to) to.scrollIntoView({ block: 'center' });
     } else if (act === 'pool-menu') {
       setPoolMenu(!state.poolMenu);
@@ -2302,6 +2347,11 @@
     }
     loadQueue();
     takeCodeFromUrl();
+    var hs = window.history && window.history.state;
+    if (hs && hs.hubView) state.view = hs.hubView;
+    else if (window.history && window.history.replaceState) {
+      try { window.history.replaceState({ hubView: state.view }, '', window.location.href); } catch (e) { /* not essential */ }
+    }
     state.myTeam = lsGet(KEYS.team);
     state.loading = !state.tournament;
     render();
@@ -2332,6 +2382,15 @@
   }
 
   window.addEventListener('hashchange', onHash);
+  // Back / forward between hub pages.
+  window.addEventListener('popstate', function (ev) {
+    if (!state.open || window.location.hash !== '#hub') return;
+    var v = ev.state && ev.state.hubView;
+    if (!v) return;
+    state.poolMenu = false;
+    goTo(v, true);
+    renderTabbar();
+  });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', onHash);
   else onHash();
 
