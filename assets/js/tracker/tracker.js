@@ -510,13 +510,28 @@
       'Host settles any ties that the tie rules can\u2019t</p></details>';
   }
 
-  // "Pool A · Court 1" with how far along it is on the right.
-  function poolHeading(p) {
+  // A link that switches page. scrollTo: the id of an element to bring
+  // into view once the page is drawn.
+  function viewLink(view, html, aria, scrollTo) {
+    return '<button type="button" class="hub-link" data-act="tab" data-view="' + view + '"' +
+      (scrollTo ? ' data-scroll="' + scrollTo + '"' : '') + (aria ? ' aria-label="' + esc(aria) + '"' : '') + '>' + html + '</button>';
+  }
+  // A heading that opens a page: the heading text with a blue arrow.
+  function headLink(view, html, aria) {
+    return '<button type="button" class="hub-h-link" data-act="tab" data-view="' + view + '"' +
+      (aria ? ' aria-label="' + esc(aria) + '"' : '') + '>' + html + '</button>';
+  }
+
+  // "Pool A · Court 1" with how far along it is on the right. link: the
+  // name opens the pool's page (Home).
+  function poolHeading(p, link) {
     var ms = D.poolMatches[p];
     var court = (ms[0] && ms[0].court) || POOLS.indexOf(p) + 1;
     var played = ms.filter(hasScore).length;
     var right = !ms.length ? '' : played === ms.length ? 'Final' : played + ' of ' + ms.length + ' played';
-    return '<h3 class="hub-h3-count hub-pool-h3">Pool ' + p + ' · Court ' + court + (right ? ' <span>' + right + '</span>' : '') + '</h3>';
+    var name = 'Pool ' + p + ' · Court ' + court;
+    return '<h3 class="hub-h3-count hub-pool-h3">' + (link ? headLink(p, name, 'Open Pool ' + p) : name) +
+      (right ? ' <span>' + right + '</span>' : '') + '</h3>';
   }
 
   // A score waiting to send counts on this phone only. Say so under any
@@ -679,9 +694,16 @@
     var opp = gv.teamA === state.myTeam ? gv.teamB : gv.teamA;
     var why = gv.teamA && gv.teamB ? entryBlock(gv) : 'Waiting on earlier games.';
     var q = queueLine(gv);
+    var label = esc(q.label);
+    if (gv.row.stage === 'pool') {
+      label = label.replace('Pool ' + esc(gv.row.pool), viewLink(gv.row.pool, 'Pool ' + esc(gv.row.pool), 'Open Pool ' + gv.row.pool));
+    } else if (gv.row.stage !== 'swiss') {
+      var round = esc(roundName(gv.bracketId));
+      label = label.replace(round, viewLink('brackets', round, 'Open brackets'));
+    }
     html += '<div class="hub-next-row"><div><div class="hub-next-opp">vs ' + esc(teamName(opp)) + '</div>' +
       (q.text ? '<div class="hub-next-when">' + esc(q.text) + '</div>' : '') +
-      '<div class="hub-muted">' + esc(q.label) + '</div></div>' +
+      '<div class="hub-muted hub-next-label">' + label + '</div></div>' +
       (why ? '' : '<button type="button" class="hub-btn hub-btn-score" data-act="open" data-id="' + esc(gv.id) + '" aria-label="Enter score: vs ' + esc(teamName(opp)) + '">Score</button>') +
       '</div></div>';
     return html;
@@ -798,7 +820,7 @@
   }
 
   function poolPanel(p, withHow) {
-    return '<div class="hub-panel">' + poolHeading(p) + standingsTable(p, withHow) + courtStatus(p) +
+    return '<div class="hub-panel">' + poolHeading(p, true) + standingsTable(p, withHow) + courtStatus(p) +
       '<button type="button" class="hub-btn" data-act="tab" data-view="' + p + '">Games &amp; scores</button></div>';
   }
 
@@ -1290,7 +1312,7 @@
     var sw = D.swiss;
     var html = swissBracket();
     if (!sw.rounds.length) html += '<p class="hub-muted">Round 1 has not been drawn yet.</p>';
-    html += '<h3>Standings</h3>' + swissTable() + pendingNote('swiss') + '<p class="hub-legend">' + SWISS_LEGEND + '</p>';
+    html += '<h3 id="hub-swiss-standings">Standings</h3>' + swissTable() + pendingNote('swiss') + '<p class="hub-legend">' + SWISS_LEGEND + '</p>';
     if (sw.standings.needsManual) {
       html += '<div class="hub-notice"><span>Some teams are tied on every number. The host will decide their seeds.</span></div>';
     }
@@ -1460,8 +1482,10 @@
       '<div class="hub-me-label">My team</div>' +
       '<h2 class="hub-me-name">' + esc(team.name) + '</h2>' +
       '<dl class="hub-me-stats">' +
-        (isSwiss() ? '' : '<div><dt>Pool</dt><dd>' + esc(team.pool) + '</dd></div>') +
-        (row ? '<div><dt>Place</dt><dd>#' + row.rank + '</dd></div>' +
+        (isSwiss() ? '' : '<div><dt>Pool</dt><dd>' + viewLink(team.pool, esc(team.pool), 'Pool ' + team.pool + ': open the pool') + '</dd></div>') +
+        (row ? '<div><dt>Place</dt><dd>' + (isSwiss()
+          ? viewLink('swiss', '#' + row.rank, 'Place ' + row.rank + ': open the standings', 'hub-swiss-standings')
+          : viewLink(team.pool, '#' + row.rank, 'Place ' + row.rank + ': open Pool ' + team.pool)) + '</dd></div>' +
           '<div><dt>Record</dt><dd>' + record(row) + '</dd></div>' +
           (isSwiss() ? '<div><dt>Opp W</dt><dd>' + row.buchholz + '</dd></div>' : '') +
           '<div><dt>Diff</dt><dd>' + signed(row.diff) + '</dd></div>' : '') +
@@ -1477,7 +1501,7 @@
         if (m.team_a === team.id || m.team_b === team.id) html += gameRow(m, 'R' + m.swiss_round);
       });
     } else {
-      html += '<h3>Pool games</h3><div class="hub-games">';
+      html += '<h3>' + headLink(team.pool, 'Pool games', 'Pool games: open Pool ' + team.pool) + '</h3><div class="hub-games">';
       (D.poolMatches[team.pool] || []).forEach(function (m) {
         if (m.team_a === team.id || m.team_b === team.id) html += gameRow(m);
       });
@@ -1487,7 +1511,7 @@
     ['winners', 'losers'].forEach(function (kind) {
       (D.bracketGames[kind] || []).forEach(function (g) {
         if ((g.teamA === team.id || g.teamB === team.id) && D.bracketRow[g.id]) {
-          if (!any) { html += '<h3>Playoffs</h3><div class="hub-games">'; any = true; }
+          if (!any) { html += '<h3>' + headLink('brackets', 'Playoffs', 'Playoffs: open brackets') + '</h3><div class="hub-games">'; any = true; }
           html += gameRow(D.bracketRow[g.id], gameShort(g.id));
         }
       });
@@ -2100,6 +2124,8 @@
       state.poolMenu = false;
       goTo(btn.getAttribute('data-view'));
       renderTabbar();
+      var to = btn.getAttribute('data-scroll') && document.getElementById(btn.getAttribute('data-scroll'));
+      if (to) to.scrollIntoView({ block: 'start' });
     } else if (act === 'pool-menu') {
       setPoolMenu(!state.poolMenu);
     } else if (act === 'open') {
