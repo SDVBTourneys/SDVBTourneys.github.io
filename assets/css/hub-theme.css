@@ -212,6 +212,32 @@
 .hub-modal .hub-entry-actions button[data-act="cancel"] { border: 0; background: none; color: var(--mute) !important; }
 .hub-modal .hub-entry-actions button[data-act="cancel"]:hover { color: #fff !important; }
 
+/* Home, pool play: all pools in one table, a column per pool */
+.hub .hub-other-label.hub-ap-label { margin-bottom: 0; }
+.hub table.hub-ap { width: 100%; margin: 0 0 1.6em; border-collapse: collapse; table-layout: fixed; font-size: 0.95em; }
+.hub table.hub-ap tr, .hub table.hub-ap tbody tr:nth-child(2n + 1) { background: none; border: 0; }
+.hub table.hub-ap th, .hub table.hub-ap td { padding: 0.55em 0.25em; vertical-align: top; text-align: left; border-bottom: 1px solid var(--line); }
+.hub table.hub-ap thead th { padding-top: 0; border-bottom: 1px solid rgba(255, 255, 255, 0.6); vertical-align: bottom; text-transform: none; letter-spacing: 0; font-weight: 400; }
+.hub table.hub-ap th:first-child { width: 1.3em; padding-left: 0; padding-right: 0; }
+.hub table.hub-ap tbody th { color: var(--mute); font-weight: 400; font-size: max(12.5px, 0.85em); }
+.hub table.hub-ap tr.hub-ap-cut > * { border-bottom: 1px dashed rgba(255, 255, 255, 0.45); }
+.hub button.hub-ap-pool {
+  display: flex; align-items: flex-end; min-height: 44px; width: 100%; height: auto; padding: 0; margin: 0;
+  border: 0; background: none; box-shadow: none; line-height: 1.2; text-align: left;
+}
+.hub button.hub-ap-pool:active { transform: none; }
+.hub button.hub-ap-pool:focus-visible { outline: 2px solid var(--sys); outline-offset: 2px; }
+.hub-ap-name { color: #fff; font-size: max(12.5px, 0.8em); font-weight: 600; letter-spacing: 0.2em; text-transform: uppercase; white-space: nowrap; border-bottom: 1px solid var(--sys); padding-bottom: 1px; }
+.hub-ap-sub { display: block; margin-top: 0.35em; color: var(--mute); font-size: max(12px, 0.8em); line-height: 1.3; }
+.hub-ap-team { display: block; line-height: 1.2; color: #fff; overflow-wrap: anywhere; }
+.hub-ap-team.is-me, .hub-ap-team.is-me .hub-ap-amp { color: var(--acc); }
+.hub-ap-line { display: block; }
+.hub-ap-amp { color: var(--mute); }
+.hub-ap-rec { display: block; margin-top: 0.25em; color: var(--mute); font-size: max(12px, 0.8em); white-space: nowrap; }
+.hub table.hub-ap tr.hub-ap-now-head > *, .hub table.hub-ap tr.hub-ap-now > * { border-bottom: 0; }
+.hub table.hub-ap tr.hub-ap-now-head td { padding: 0.9em 0.25em 0.1em; color: var(--sys); font-size: max(12px, 0.75em); font-weight: 600; letter-spacing: 0.2em; text-transform: uppercase; }
+.hub table.hub-ap tr.hub-ap-now td { padding-top: 0.1em; color: var(--mute); font-size: max(12.5px, 0.85em); line-height: 1.3; }
+
 /* Home before the host adds teams */
 .hub-setup-line { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 1em 0; }
 

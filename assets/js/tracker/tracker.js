@@ -864,50 +864,73 @@
     return name(m.team_a) + ' <span class="hub-muted">vs</span> ' + name(m.team_b);
   }
 
-  // What is happening on a pool's court: the first two unscored games, in
-  // schedule order. Courts play their games in order, so the first unscored
-  // game is the one on court now.
-  function courtStatus(p) {
-    var ms = D.poolMatches[p] || [];
-    if (!ms.length) return '';
-    var open = ms.filter(function (m) { return !hasScore(m); });
-    if (!open.length) return '<div class="hub-court is-done">Pool play is done on this court.</div>';
-    var line = function (label, m) {
-      var mine = state.myTeam && (m.team_a === state.myTeam || m.team_b === state.myTeam);
-      return '<div class="hub-court-row' + (mine ? ' is-mine' : '') + '"><span class="hub-court-label">' + label + '</span>' +
-        '<span class="hub-court-no">#' + m.game_number + '</span>' +
-        '<span class="hub-court-teams">' + courtTeams(m) + '</span></div>';
-    };
-    return '<div class="hub-court">' + line('Now', open[0]) + (open[1] ? line('Next', open[1]) : '') + '</div>';
-  }
-
-  function poolPanel(p, withHow) {
-    return '<div class="hub-panel">' + poolHeading(p, true) + standingsTable(p, withHow) + courtStatus(p) +
-      '<button type="button" class="hub-btn" data-act="tab" data-view="' + p + '">Games &amp; scores</button></div>';
-  }
-
-  // Home. During pool play your pool comes first, with the other pools
-  // below it. Once the brackets are set, Home leads with the bracket games
-  // that can be played now, and each pool shrinks to its top three.
+  // Home during pool play: every pool in one table, a column per pool and a
+  // row per place, so anyone can compare the pools at a glance. Each pool's
+  // name opens its page; the last row says what is on each court now.
+  // Once the brackets are set, Home leads with the bracket games instead.
   function renderHome() {
     if (isSwiss()) return renderSwissHome();
     if (state.tournament.pools_finalized && D.seeds && D.seeds.ready) return renderPlayoffsHome();
-    var team = state.myTeam && D.teamById[state.myTeam];
-    var mine = team && POOLS.indexOf(team.pool) >= 0 ? team.pool : null;
     var html = champions() + nextGameCard();
     // Before the host adds teams: one line instead of four empty pools.
     if (!state.teams.length) {
       return html + '<p class="hub-muted hub-setup-line">The host is still setting up the pools. Teams and games will show here once they\'re in.</p>';
     }
-    if (mine) {
-      html += poolPanel(mine) +
-        '<h4 class="hub-other-label">Other pools</h4><div class="hub-grid">';
-      POOLS.forEach(function (p) { if (p !== mine) html += poolPanel(p); });
-      return html + '</div>';
+    return html + allPools();
+  }
+
+  // "Homer" over "& Marge"; a name without "&" stays as it is.
+  function stackedName(id) {
+    var name = teamName(id), at = name.indexOf(' & ');
+    if (at < 0) return esc(name);
+    return '<span class="hub-ap-line">' + esc(name.slice(0, at)) + '</span>' +
+      '<span class="hub-ap-line"><span class="hub-ap-amp">&amp;</span> ' + esc(name.slice(at + 3)) + '</span>';
+  }
+
+  function firstName(id) {
+    var name = teamName(id), at = name.indexOf(' & ');
+    return esc(at < 0 ? name : name.slice(0, at));
+  }
+
+  function allPools() {
+    var depth = 0;
+    POOLS.forEach(function (p) { depth = Math.max(depth, D.standings[p].rows.length); });
+    var html = '<h4 class="hub-other-label hub-ap-label">All pools</h4>' +
+      '<table class="hub-ap"><thead><tr><th scope="col"><span class="hub-sr">Place</span></th>';
+    POOLS.forEach(function (p) {
+      var ms = D.poolMatches[p] || [];
+      var court = (ms[0] && ms[0].court) || POOLS.indexOf(p) + 1;
+      var played = ms.filter(hasScore).length;
+      var progress = !ms.length ? '' : played < ms.length ? played + '/' + ms.length :
+        state.tournament.pools_finalized ? 'Final' : 'All played';
+      html += '<th scope="col"><button type="button" class="hub-ap-pool" data-act="tab" data-view="' + p + '"' +
+        ' aria-label="Open Pool ' + p + '"><span class="hub-ap-name">Pool ' + p + '</span></button>' +
+        '<span class="hub-ap-sub">Ct ' + court + (progress ? ' · ' + progress : '') + '</span></th>';
+    });
+    html += '</tr></thead><tbody>';
+    for (var i = 0; i < depth; i++) {
+      // The dashed rule under 3rd place: top 3 go to the winners bracket.
+      html += '<tr' + (i === 2 ? ' class="hub-ap-cut"' : '') + '><th scope="row">' + (i + 1) + '</th>';
+      POOLS.forEach(function (p) {
+        var r = D.standings[p].rows[i];
+        if (!r) { html += '<td></td>'; return; }
+        var me = state.myTeam && r.teamId === state.myTeam;
+        html += '<td><span class="hub-ap-team' + (me ? ' is-me' : '') + '">' + stackedName(r.teamId) + '</span>' +
+          '<span class="hub-ap-rec">' + record(r) + ' · ' + signed(r.diff) + '</span></td>';
+      });
+      html += '</tr>';
     }
-    html += '<div class="hub-grid">';
-    POOLS.forEach(function (p) { html += poolPanel(p); });
-    return html + '</div>';
+    // What is on each court now: the first unscored game, in schedule order.
+    var nows = POOLS.map(function (p) {
+      var m = (D.poolMatches[p] || []).filter(function (x) { return !hasScore(x); })[0];
+      return m ? firstName(m.team_a) + '<br>v ' + firstName(m.team_b) : '';
+    });
+    if (nows.some(Boolean)) {
+      html += '<tr class="hub-ap-now-head"><td></td><td colspan="' + POOLS.length + '">Now</td></tr><tr class="hub-ap-now"><td></td>';
+      nows.forEach(function (n) { html += '<td>' + n + '</td>'; });
+      html += '</tr>';
+    }
+    return html + '</tbody></table>';
   }
 
   // One bracket game that can be played now, as a pool-style scoreline.
