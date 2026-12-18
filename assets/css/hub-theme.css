@@ -257,35 +257,8 @@
 }
 .hub-tabbar button.hub-seg-item.is-active { color: #fff !important; }
 
-/* Phone pool picker: a slim outlined row on top of the bar */
-.hub-tabbar .hub-chips.is-slim {
-  margin: 0 1.4rem -1px; padding: 0; border: 1px solid #fff; border-bottom: 0; border-radius: 4px 4px 0 0;
-  background: #131519; -webkit-backdrop-filter: none; backdrop-filter: none; overflow: hidden;
-}
-.hub-tabbar .hub-chips.is-slim.is-entering { animation-timing-function: ease-out; }
-/* The open pool's blue line: 3px, and lifted 1px so the bar's white top
-   line (which overlaps the row's bottom edge) doesn't hide half of it. */
-.hub-tabbar .hub-chips.is-slim .hub-chip-thumb {
-  top: auto; bottom: 1px; left: 0; height: 3px; width: 25%; border-radius: 0; background: var(--acc); box-shadow: none;
-  transform: translateX(calc(var(--i) * 100%));
-}
-
-/* Long pool pages: the pool row glides down behind the bar while you scroll
-   down, and back up when you scroll up. (tracker.js decides when.) */
-.hub-tabbar .hub-seg { position: relative; z-index: 2; }
-.hub-tabbar .hub-chips.is-slim {
-  position: relative; z-index: 1;
-  transition: transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-.hub-tabbar.is-tucked .hub-chips.is-slim:not(:focus-within) {
-  transform: translateY(calc(100% + 4px)); pointer-events: none;
-}
-.hub-tabbar button.hub-chip-pool {
-  padding: 0.65em 0; border-radius: 0; font-size: 0.78em; letter-spacing: 0.2em; text-transform: uppercase;
-}
-.hub-tabbar button.hub-chip-pool + .hub-chip-pool { border-left: 1px solid var(--line); }
 @media (max-width: 380px) {
-  .hub-tabbar button.hub-seg-item, .hub-tabbar button.hub-chip-pool { letter-spacing: 0.12em; }
+  .hub-tabbar button.hub-seg-item { letter-spacing: 0.12em; }
 }
 
 /* Calmer motion: no bounce, no shrinking presses */
@@ -296,11 +269,6 @@
 /* Pop-up titles keep the site's short underline */
 .hub-modal-card h3 { display: inline-block; }
 
-/* The slim pool row on phones shows the selection the same way as the bar
-   below it (white text and the sliding underline), not as a box. */
-.hub-tabbar button.hub-chip-pool { border: 0; background: none; }
-.hub-tabbar button.hub-chip-pool + .hub-chip-pool { border-left: 1px solid var(--line); }
-.hub-tabbar button.hub-chip-pool.is-active { border-color: var(--line); background: none; }
 
 /* ---------------------------------------------------------------------
    Two accents. Orange (--acc) is you: your team, your next game, your
@@ -316,7 +284,7 @@
 .hub-notice { border-left-color: var(--sys); }
 .hub-court-row:first-child .hub-court-label { color: var(--sys); }
 .hub-seg-thumb, .hub-chip-thumb,
-.hub-tabbar .hub-seg-thumb, .hub-tabbar .hub-chips.is-slim .hub-chip-thumb { background: var(--sys); }
+.hub-tabbar .hub-seg-thumb { background: var(--sys); }
 .hub .hub-panel > button.hub-btn[data-act="tab"] { border-bottom-color: var(--sys); }
 .hub .hub-panel > button.hub-btn[data-act="tab"]:hover { border-bottom-color: #fff; }
 .hub button.hub-link { color: var(--sys) !important; }
@@ -346,7 +314,6 @@
 .hub button.hub-btn, .hub button.hub-seg-item, .hub button.hub-chip-pool { font-size: 0.78em; }
 .hub-tabbar { font-size: 1rem; }
 .hub-tabbar button.hub-seg-item { font-size: 0.78em; }
-.hub-tabbar button.hub-chip-pool { font-size: 0.76em; }
 .hub.hub-modal { font-size: 1rem; }
 .hub-modal .hub-entry-scores label .hub-name {
   font-size: 0.95em; letter-spacing: 0.02em; text-transform: none; /* names read as typed */
@@ -362,7 +329,6 @@
 .hub button.hub-seg-item { min-height: 44px; }
 .hub button.hub-chip-pool { min-height: 44px; }
 .hub-tabbar button.hub-seg-item { min-height: 50px; }
-.hub-tabbar button.hub-chip-pool { min-height: 44px; padding: 0; }
 .hub-unlock-form input[type="text"] { height: 44px; }
 @media (max-width: 736px) {
   .hub button.hub-tree-step { width: 44px; min-width: 44px; height: 44px; }
@@ -645,3 +611,37 @@ html.hub-modal-open .hub-toast { visibility: hidden; }
 .hub .hub-table tbody tr.hub-group-row:first-child th { padding-top: 0.9em; }
 /* Swiss "on court now": the label reads "Court 1" in full. */
 .hub-court.is-all-now .hub-court-label { width: auto; min-width: 5.6em; white-space: nowrap; }
+
+/* ---------------------------------------------------------------------
+   Phone pool list (S2): on a pool page the Pools tab reads "Pool B" and
+   opens this list just above the bar. One bar instead of two.
+   --------------------------------------------------------------------- */
+.hub-tabbar button.hub-seg-item.is-pool { gap: 0.45em; }
+.hub-tabbar .hub-seg-caret { font-size: 1.1em; letter-spacing: 0; color: var(--sys); }
+.hub-pool-menu {
+  margin: 0 0 0.5em; padding: 0 1em; border: 1px solid var(--line); border-radius: 4px; background: #131519;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55); animation: hub-bar-in 0.2s ease-out;
+}
+.hub-tabbar button.hub-pool-menu-item {
+  display: flex; width: 100%; min-height: 50px; height: auto; padding: 0; justify-content: space-between; align-items: center;
+  border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; box-shadow: none;
+  line-height: 1.3; text-align: left; color: #fff !important;
+}
+.hub-tabbar button.hub-pool-menu-item:last-child { border-bottom: 0; }
+.hub-pool-menu-name { font-size: 0.8em; font-weight: 600; letter-spacing: 0.2em; text-transform: uppercase; }
+.hub-pool-menu-info { font-size: 0.85em; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--mute); }
+.hub-tabbar button.hub-pool-menu-item.is-active .hub-pool-menu-name { color: var(--sys); }
+@media (prefers-reduced-motion: reduce) { .hub-pool-menu { animation: none; } }
+
+/* ---------------------------------------------------------------------
+   Brackets (B3): the one place boxes stay, since a bracket reads as a
+   tree of games. Kept faint, with no fill; a game whose teams aren't known
+   yet is one dashed line saying where they come from.
+   --------------------------------------------------------------------- */
+.hub-tree-card, .hub-tree-card.is-mine { background: none; border-color: rgba(255, 255, 255, 0.14); }
+.hub-tree-card.is-mine { border-color: rgba(242, 166, 94, 0.5); }
+.hub-tree-card.is-pending { border-color: var(--sys); }
+.hub .hub-tree-card.is-future { border-style: dashed; border-color: rgba(255, 255, 255, 0.2); background: none; }
+.hub-tree-feed { margin-top: 0.15em; color: var(--mute); font-size: 0.9em; line-height: 1.35; }
+.hub-sw .hub-tree-card.is-future { opacity: 1; }
+.hub .hub-slot { font-style: normal; }

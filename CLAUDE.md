@@ -51,7 +51,9 @@ secrets, personal details or real event codes in it.
 
 ## Design rules (hub)
 - Line-art style: thin `--line` rules and underlines, no boxes or cards,
-  no filled highlight rows.
+  no filled highlight rows. The one exception is bracket games: faint
+  outlined boxes with no fill, and a dashed one-line box for a game whose
+  teams aren't known yet.
 - Orange `--acc` (#f2a65e) means "you / your team". Blue `--sys` (#6f9cff)
   is the app's own voice: links, the active tab, the live dot, notices and
   warnings. Don't use either for decoration.
