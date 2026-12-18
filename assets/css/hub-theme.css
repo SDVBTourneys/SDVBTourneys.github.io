@@ -220,7 +220,7 @@
 .hub table.hub-ap thead th { padding-top: 0; border-bottom: 1px solid rgba(255, 255, 255, 0.6); vertical-align: bottom; text-transform: none; letter-spacing: 0; font-weight: 400; }
 .hub table.hub-ap th:first-child { width: 1.3em; padding-left: 0; padding-right: 0; }
 .hub table.hub-ap tbody th { color: var(--mute); font-weight: 400; font-size: max(12.5px, 0.85em); }
-.hub table.hub-ap .hub-ap-cut { border-bottom: 1px dashed rgba(255, 255, 255, 0.45); }
+.hub table.hub-ap tr.hub-ap-cutrow > td { height: 1px; padding: 0; border: 0; font-size: 0; line-height: 0; }
 .hub button.hub-ap-pool {
   display: flex; align-items: flex-end; min-height: 44px; width: 100%; height: auto; padding: 0; margin: 0;
   border: 0; background: none; box-shadow: none; line-height: 1.2; text-align: left;
@@ -718,7 +718,13 @@ html.hub-modal-open .hub-toast { visibility: hidden; }
    how far along the pool is sits in the heading, and the tiebreak rules
    are one tap away.
    --------------------------------------------------------------------- */
-.hub .hub-table tbody tr.hub-cut-row td { padding: 0.45em 0 0.35em; border-top: 1px dashed rgba(255, 255, 255, 0.6); border-bottom: 0; }
+/* The bracket cut: one dashed line drawn across the whole run of cells, so
+   the dashes don't restart (and bunch up) at each column. */
+.hub .hub-table tbody tr.hub-cut-row td { padding: 0.45em 0 0.35em; border-top: 0; border-bottom: 0; }
+.hub .hub-table tbody tr.hub-cut-row td, .hub table.hub-ap td.hub-cut-line {
+  background: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.55) 0 4px, transparent 4px 8px) left top / 100% 1px no-repeat;
+}
+.hub .hub-table tbody tr.hub-pre-cut td, .hub table.hub-ap .hub-pre-cut { border-bottom: 0; }
 .hub .hub-table tbody tr.hub-cut-row + tr td { border-top: 0; }
 .hub-cut-in {
   display: flex; justify-content: space-between; gap: 1em;

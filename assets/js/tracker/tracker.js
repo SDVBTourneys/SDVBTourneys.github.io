@@ -558,8 +558,10 @@
     if (!st.rows.length) return '<p class="hub-muted">Teams for this pool have not been set up yet.</p>';
     var started = poolStarted(p);
     var html = '<table class="hub-table"><thead><tr><th>#</th><th>Team</th><th class="num">W-L</th><th class="num">Diff</th></tr></thead><tbody>';
-    st.rows.forEach(function (r) {
-      var cls = (!started ? '' : r.rank <= 3 ? 'hub-adv-w' : 'hub-adv-l') + (r.teamId === state.myTeam ? ' is-mine' : '');
+    st.rows.forEach(function (r, i) {
+      var next = st.rows[i + 1];
+      var cls = (!started ? '' : r.rank <= 3 ? 'hub-adv-w' : 'hub-adv-l') + (r.teamId === state.myTeam ? ' is-mine' : '') +
+        (started && next && next.rank === 4 ? ' hub-pre-cut' : '');
       // The dashed line says what it means: top 3 to the winners bracket.
       if (started && r.rank === 4) {
         html += '<tr class="hub-cut-row"><td colspan="4"><span class="hub-cut-in"><span>\u2191 Winners bracket</span>' +
@@ -899,6 +901,20 @@
     return esc(at < 0 ? name : name.slice(0, at));
   }
 
+  // The dashed rule under 3rd place (top 3 go to the winners bracket), as
+  // its own row so each run of columns gets one unbroken line. on: one flag
+  // per column, the place column first.
+  function apCutRow(on) {
+    var html = '<tr class="hub-ap-cutrow" aria-hidden="true">';
+    for (var k = 0; k < on.length;) {
+      var n = 1;
+      while (k + n < on.length && on[k + n] === on[k]) n++;
+      html += '<td colspan="' + n + '"' + (on[k] ? ' class="hub-cut-line"' : '') + '></td>';
+      k += n;
+    }
+    return html + '</tr>';
+  }
+
   function allPools() {
     var depth = 0, started = {}, anyStarted = false;
     POOLS.forEach(function (p) {
@@ -920,9 +936,8 @@
     });
     html += '</tr></thead><tbody>';
     for (var i = 0; i < depth; i++) {
-      // The dashed rule under 3rd place: top 3 go to the winners bracket.
       // A pool with no scores yet has no places: no record, no cut line.
-      var cut = i === 2 ? ' class="hub-ap-cut"' : '';
+      var cut = i === 2 ? ' class="hub-pre-cut"' : '';
       html += '<tr><th scope="row"' + (anyStarted ? cut : '') + '>' + (anyStarted ? i + 1 : '\u2013') + '</th>';
       POOLS.forEach(function (p) {
         var r = D.standings[p].rows[i];
@@ -933,6 +948,7 @@
           (started[p] ? '<span class="hub-ap-rec">' + record(r) + ' · ' + signed(r.diff) + '</span>' : '') + '</td>';
       });
       html += '</tr>';
+      if (i === 2) html += apCutRow([anyStarted].concat(POOLS.map(function (p) { return started[p]; })));
     }
     // What is on each court now: the first unscored game, in schedule order.
     var nows = POOLS.map(function (p) {
