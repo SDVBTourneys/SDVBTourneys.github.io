@@ -812,13 +812,13 @@
     var mine = team && POOLS.indexOf(team.pool) >= 0 ? team.pool : null;
     var html = champions() + nextGameCard();
     if (mine) {
-      html += poolPanel(mine, true) +
+      html += poolPanel(mine) +
         '<h4 class="hub-other-label">Other pools</h4><div class="hub-grid">';
       POOLS.forEach(function (p) { if (p !== mine) html += poolPanel(p); });
       return html + '</div>';
     }
     html += '<div class="hub-grid">';
-    POOLS.forEach(function (p, i) { html += poolPanel(p, i === 0); });
+    POOLS.forEach(function (p) { html += poolPanel(p); });
     return html + '</div>';
   }
 
