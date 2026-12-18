@@ -220,7 +220,7 @@
 .hub table.hub-ap thead th { padding-top: 0; border-bottom: 1px solid rgba(255, 255, 255, 0.6); vertical-align: bottom; text-transform: none; letter-spacing: 0; font-weight: 400; }
 .hub table.hub-ap th:first-child { width: 1.3em; padding-left: 0; padding-right: 0; }
 .hub table.hub-ap tbody th { color: var(--mute); font-weight: 400; font-size: max(12.5px, 0.85em); }
-.hub table.hub-ap tr.hub-ap-cut > * { border-bottom: 1px dashed rgba(255, 255, 255, 0.45); }
+.hub table.hub-ap .hub-ap-cut { border-bottom: 1px dashed rgba(255, 255, 255, 0.45); }
 .hub button.hub-ap-pool {
   display: flex; align-items: flex-end; min-height: 44px; width: 100%; height: auto; padding: 0; margin: 0;
   border: 0; background: none; box-shadow: none; line-height: 1.2; text-align: left;
