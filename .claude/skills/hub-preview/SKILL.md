@@ -46,6 +46,8 @@ slot) and `S1`–`S16` for Swiss.
 ## Views
 
 - Hub: `home`, `pools`, `A`–`D`, `brackets`, `team`, `swiss` (Swiss scenarios only).
+  On a phone, `pools` shows the pool list open (the Pools tab opens it), and
+  `A`–`D` pick a pool from that list.
 - Host page, signed in: `host` (Overview), `host:teams`, `host:games`, `host:finalize`, `host:activity`.
 
 ## Options

@@ -503,13 +503,22 @@
   function record(r) { return r.w + '\u2013' + r.l; }
   function signed(n) { return n > 0 ? '+' + n : n < 0 ? '\u2212' + (-n) : '0'; }
 
-  // Whether two or more teams in a pool share a record (so the tiebreak rules
-  // decide their order).
-  function hasSameRecord(rows) {
-    var seen = {};
-    return rows.some(function (r) { var k = r.w + '-' + r.l; if (seen[k]) return true; seen[k] = true; return false; });
+  // The tiebreak rules, one tap away under the table instead of always shown.
+  // Its open state survives the page being rebuilt by a refresh.
+  function howTies() {
+    return '<details class="hub-how" data-how="ties"' + (state.howOpen ? ' open' : '') + '><summary>How ties are broken</summary>' +
+      '<p>Teams are ranked by record. With the same record, two teams go by their game against each other; ' +
+      'three or more go by points in the games among them. The host settles any tie the rules can\'t.</p></details>';
   }
-  var SAME_RECORD_RULE = 'Same record: two teams go by head-to-head, three or more by points in the games among them.';
+
+  // "Pool A · Court 1" with how far along it is on the right.
+  function poolHeading(p) {
+    var ms = D.poolMatches[p];
+    var court = (ms[0] && ms[0].court) || POOLS.indexOf(p) + 1;
+    var played = ms.filter(hasScore).length;
+    var right = !ms.length ? '' : played === ms.length ? 'Final' : played + ' of ' + ms.length + ' played';
+    return '<h3 class="hub-h3-count hub-pool-h3">Pool ' + p + ' · Court ' + court + (right ? ' <span>' + right + '</span>' : '') + '</h3>';
+  }
 
   // A score waiting to send counts on this phone only. Say so under any
   // table it changes, so nobody reads it as settled.
@@ -523,23 +532,23 @@
       ' Other phones see ' + (n === 1 ? 'it' : 'them') + ' once ' + (n === 1 ? 'it sends' : 'they send') + '.</div>';
   }
 
-  function standingsTable(p) {
+  // withHow: add the "How ties are broken" link (once per page).
+  function standingsTable(p, withHow) {
     var st = D.standings[p];
     if (!st.rows.length) return '<p class="hub-muted">Teams for this pool have not been set up yet.</p>';
     var html = '<table class="hub-table"><thead><tr><th>#</th><th>Team</th><th class="num">W-L</th><th class="num">Diff</th></tr></thead><tbody>';
     st.rows.forEach(function (r) {
       var cls = (r.rank <= 3 ? 'hub-adv-w' : 'hub-adv-l') + (r.teamId === state.myTeam ? ' is-mine' : '');
+      // The dashed line says what it means: top 3 to the winners bracket.
+      if (r.rank === 4) {
+        html += '<tr class="hub-cut-row"><td colspan="4"><span class="hub-cut-in"><span>\u2191 Winners bracket</span>' +
+          '<span>Losers bracket \u2193</span></span></td></tr>';
+      }
       html += '<tr class="' + cls + '"><td>' + r.rank + '</td><td class="hub-team">' + esc(teamName(r.teamId)) + '</td><td class="num">' + record(r) + '</td><td class="num">' +
         signed(r.diff) + '</td></tr>';
     });
-    html += '</tbody></table>' + poolTieNotes(p);
-    var played = D.poolMatches[p].filter(hasScore).length;
-    html += '<div class="hub-legend">' + played + ' of ' + D.poolMatches[p].length + ' games played' +
-      (st.complete ? '' : ' (standings are provisional)') + '</div>';
-    // While provisional there are no per-team tiebreak notes, so say the rule
-    // once when it is what orders some rows.
-    if (!st.complete && played && hasSameRecord(st.rows)) html += '<div class="hub-legend hub-rule">' + SAME_RECORD_RULE + '</div>';
-    return html + pendingNote('pool', p);
+    html += '</tbody></table>' + poolTieNotes(p) + pendingNote('pool', p);
+    return html + (withHow ? howTies() : '');
   }
 
   function banner() {
@@ -789,12 +798,8 @@
     return '<div class="hub-court">' + line('Now', open[0]) + (open[1] ? line('Next', open[1]) : '') + '</div>';
   }
 
-  var CUT_LEGEND = 'Teams above the dashed line move on to the winners bracket (pool winners get a bye). ' +
-    'Teams below it play in the losers bracket.';
-
-  function poolPanel(p) {
-    var court = (D.poolMatches[p][0] && D.poolMatches[p][0].court) || POOLS.indexOf(p) + 1;
-    return '<div class="hub-panel"><h3>Pool ' + p + ' · Court ' + court + '</h3>' + standingsTable(p) + courtStatus(p) +
+  function poolPanel(p, withHow) {
+    return '<div class="hub-panel">' + poolHeading(p) + standingsTable(p, withHow) + courtStatus(p) +
       '<button type="button" class="hub-btn" data-act="tab" data-view="' + p + '">Games &amp; scores</button></div>';
   }
 
@@ -808,14 +813,14 @@
     var mine = team && POOLS.indexOf(team.pool) >= 0 ? team.pool : null;
     var html = champions() + nextGameCard();
     if (mine) {
-      html += poolPanel(mine) + '<p class="hub-legend">' + CUT_LEGEND + '</p>' +
+      html += poolPanel(mine, true) +
         '<h4 class="hub-other-label">Other pools</h4><div class="hub-grid">';
       POOLS.forEach(function (p) { if (p !== mine) html += poolPanel(p); });
       return html + '</div>';
     }
     html += '<div class="hub-grid">';
-    POOLS.forEach(function (p) { html += poolPanel(p); });
-    return html + '</div><p class="hub-legend">' + CUT_LEGEND + '</p>';
+    POOLS.forEach(function (p, i) { html += poolPanel(p, i === 0); });
+    return html + '</div>';
   }
 
   // One bracket game that can be played now, as a pool-style scoreline.
@@ -954,10 +959,8 @@
 
   function renderPool(p) {
     var ms = D.poolMatches[p];
-    var court = (ms[0] && ms[0].court) || POOLS.indexOf(p) + 1;
-    var html = '<h3>Pool ' + p + ' · Court ' + court + '</h3>' + standingsTable(p);
+    var html = poolHeading(p) + standingsTable(p, true);
     var st = D.standings[p];
-    if (st.rows.length) html += '<p class="hub-legend">' + CUT_LEGEND + '</p>';
     if (st.needsManual) {
       html += '<div class="hub-notice"><span>This pool has a tie the rules cannot break. The host will decide.</span></div>';
     }
@@ -1930,16 +1933,18 @@
   // second bar of pool buttons.
   function segHtml(withIcons, inBar) {
     var cur = sectionIndex(state.view);
-    var poolHere = inBar && POOLS.indexOf(state.view) >= 0;
+    // From any page the Pools tab opens the list, so any pool is two taps away.
+    var poolHere = inBar && !isSwiss();
+    var inPool = POOLS.indexOf(state.view) >= 0;
     var from = state.anim.seg === null ? cur : state.anim.seg;
     var html = '<div class="hub-seg' + (withIcons ? ' has-icons' : '') + '">' +
       '<span class="hub-seg-thumb" aria-hidden="true" style="--i:' + from + '"' + (from !== cur ? ' data-to="' + cur + '"' : '') + '></span>';
     sections().forEach(function (it, i) {
       var on = i === cur;
       if (poolHere && it[0] === 'pools') {
-        html += '<button type="button" class="hub-seg-item is-active is-pool" data-act="pool-menu" aria-current="page" aria-expanded="' +
-          (state.poolMenu ? 'true' : 'false') + '" aria-controls="hub-pool-menu" aria-label="Pool ' + state.view + ': choose a pool">' +
-          '<span class="hub-seg-label">Pool ' + state.view + '</span><span class="fa fa-angle-' + (state.poolMenu ? 'down' : 'up') + ' hub-seg-caret" aria-hidden="true"></span></button>';
+        html += '<button type="button" class="hub-seg-item is-pool' + (inPool ? ' is-active' : '') + '" data-act="pool-menu"' + (inPool ? ' aria-current="page"' : '') + ' aria-expanded="' +
+          (state.poolMenu ? 'true' : 'false') + '" aria-controls="hub-pool-menu" aria-label="' + (inPool ? 'Pool ' + state.view + ': choose a pool' : 'Pools: choose a pool') + '">' +
+          '<span class="hub-seg-label">' + (inPool ? 'Pool ' + state.view : 'Pools') + '</span><span class="fa fa-angle-' + (state.poolMenu ? 'down' : 'up') + ' hub-seg-caret" aria-hidden="true"></span></button>';
         return;
       }
       html += '<button type="button" class="hub-seg-item' + (on ? ' is-active' : '') + '" data-act="tab" data-view="' + it[0] + '"' +
@@ -1994,7 +1999,7 @@
     if (!!state.poolMenu === on) return;
     state.poolMenu = on;
     renderTabbar();
-    var el = tabbar && tabbar.querySelector(on ? '.hub-pool-menu-item.is-active' : '.hub-seg-item.is-pool');
+    var el = tabbar && (on ? tabbar.querySelector('.hub-pool-menu-item.is-active') || tabbar.querySelector('.hub-pool-menu-item') : tabbar.querySelector('.hub-seg-item.is-pool'));
     focusEl(el);
   }
 
@@ -2026,8 +2031,7 @@
 
   function renderTabbar() {
     var on = state.open && phoneMq.matches && !!state.tournament;
-    var inPool = on && POOLS.indexOf(state.view) >= 0;
-    if (!inPool) state.poolMenu = false;
+    if (!on || isSwiss()) state.poolMenu = false;
     showTabbar(on);
     if (on) tabbar.innerHTML = (state.poolMenu ? poolMenuHtml() : '') + segHtml(false, true);
   }
@@ -2178,6 +2182,10 @@
       root.addEventListener('click', onClick);
       root.addEventListener('input', onInput);
       root.addEventListener('keydown', onKeydown);
+      // <details> toggles don't bubble; catch them on the way down.
+      root.addEventListener('toggle', function (ev) {
+        if (ev.target.getAttribute && ev.target.getAttribute('data-how')) state.howOpen = ev.target.open;
+      }, true);
       window.addEventListener('online', function () { if (state.open) { flushQueue(); refresh(); } });
       document.addEventListener('visibilitychange', function () {
         if (state.open && document.visibilityState === 'visible') refresh();

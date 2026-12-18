@@ -672,3 +672,27 @@ html.hub-modal-open .hub-toast { visibility: hidden; }
 .hub .hub-nowrap { white-space: nowrap; }
 .hub .hub-sw .hub-tree-mark.is-score { letter-spacing: 0.08em; padding-left: 0.45em; padding-right: 0.45em; }
 .hub .hub-sw .hub-tree-head { gap: 0.3em; }
+
+/* ---------------------------------------------------------------------
+   Pool tables explain themselves: the dashed line carries its own label,
+   how far along the pool is sits in the heading, and the tiebreak rules
+   are one tap away.
+   --------------------------------------------------------------------- */
+.hub .hub-table tbody tr.hub-cut-row td { padding: 0.45em 0 0.35em; border-top: 1px dashed rgba(255, 255, 255, 0.6); border-bottom: 0; }
+.hub .hub-table tbody tr.hub-cut-row + tr td { border-top: 0; }
+.hub-cut-in {
+  display: flex; justify-content: space-between; gap: 1em;
+  font-size: max(12px, 0.68em); font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--mute);
+}
+.hub h3.hub-pool-h3 span { white-space: nowrap; }
+.hub details.hub-how { margin: 0.4em 0 0; }
+.hub details.hub-how summary {
+  display: inline-flex; align-items: center; min-height: 44px; cursor: pointer; list-style: none;
+  color: var(--sys); font-size: 0.92em;
+}
+.hub details.hub-how summary::-webkit-details-marker { display: none; }
+.hub details.hub-how summary::after { content: '\25BE'; margin-left: 0.35em; font-size: 0.85em; }
+.hub details.hub-how[open] summary::after { content: '\25B4'; }
+.hub details.hub-how summary span, .hub details.hub-how summary { text-decoration: underline; text-underline-offset: 0.25em; text-decoration-color: rgba(111, 156, 255, 0.6); }
+.hub details.hub-how summary:focus-visible { outline: 2px solid var(--sys); outline-offset: 2px; }
+.hub details.hub-how p { margin: 0 0 0.6em; color: var(--mute); font-size: 0.92em; line-height: 1.5; }

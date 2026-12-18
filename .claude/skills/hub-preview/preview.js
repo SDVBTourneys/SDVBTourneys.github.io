@@ -131,14 +131,19 @@ async function main() {
       await page.waitForTimeout(300);
       if (o.view !== 'home') {
         let there = false;
-        if (/^[A-D]$/.test(o.view)) {
-          await page.locator('[data-act="tab"][data-view="pools"]').first().click();
+        const poolMenu = page.locator('[data-act="pool-menu"]:visible');
+        if (o.view === 'pools' && await poolMenu.count()) {
+          // Phones: "pools" shows the pool list open.
+          await poolMenu.first().click();
+          there = true;
+        } else if (/^[A-D]$/.test(o.view)) {
           // Phones pick a pool from the list the Pools tab opens.
           const menu = page.locator('[data-act="pool-menu"]:visible');
           if (await menu.count()) {
-            await page.waitForTimeout(300);
             if ((await menu.first().textContent()).trim() === 'Pool ' + o.view) there = true;
             else await menu.first().click();
+          } else {
+            await page.locator('[data-act="tab"][data-view="pools"]').first().click();
           }
         }
         if (!there) {
