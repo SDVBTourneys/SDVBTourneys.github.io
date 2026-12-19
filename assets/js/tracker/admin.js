@@ -11,7 +11,8 @@
 
   var L = window.TrackerLogic;
   var CFG = window.SDVB_CONFIG || {};
-  var POOLS = ['A', 'B', 'C', 'D'];
+  var ALL_POOLS = ['A', 'B', 'C', 'D'];
+  var POOLS = ALL_POOLS; // the pools this tournament uses (set in derive)
   var SESSION_KEY = 'sdvb_admin_session';
 
   var S = {
@@ -21,7 +22,9 @@
     tid: null,
     tournament: null,
     teams: [],
+    players: [],
     matches: [],
+    swapFrom: null,
     manual: { pool: {}, cross: {} },
     manualRows: [],
     log: [],
@@ -60,6 +63,7 @@
     msg = String(msg || '');
     if (/teams_pool_slot/.test(msg)) return 'Another team already has that pool and slot.';
     if (/duplicate key/.test(msg) && /teams/.test(msg)) return 'A team with that name already exists in this tournament.';
+    if (/duplicate key/.test(msg) && /players/.test(msg)) return 'A player with that name is already in this tournament.';
     if (/matches_swiss_game/.test(msg)) return 'That round was already drawn (maybe from another device). Refresh to see it.';
     if (/duplicate key/.test(msg)) return 'That already exists.';
     if (/foreign key/.test(msg) && /matches/.test(msg)) return 'This team has games scheduled. Delete the pool schedule first.';
@@ -69,6 +73,11 @@
 
   function gameTitle(id) {
     var p = id.split('-');
+    if (p[0] === 'C') return p[1] === 'F' ? '4s final' : '4s semifinal ' + p[2];
+    if (isCaptains()) {
+      if (p[1] === 'F') return 'Doubles final';
+      return 'Doubles ' + (p[1] === 'SF' ? 'semifinal ' : 'quarterfinal ') + p[2];
+    }
     var kind = p[0] === 'W' ? 'Winners ' : 'Losers ';
     if (p[1] === 'F') return kind + 'Final';
     if (p[1] === 'SF') return 'Semifinal ' + p[2];
@@ -76,7 +85,8 @@
     if (p[1] === 'R1') return 'Round 1, Game ' + p[2];
     return id;
   }
-  function slotLabel(side) {
+  function slotLabel(side, kind) {
+    if (kind === 'fours' && side.seed) return side.seed <= 2 ? 'A doubles champion\u2019s team' : 'A doubles runner-up\u2019s team';
     return side.seed ? 'Seed ' + side.seed : 'Winner of ' + gameTitle(side.winnerOf);
   }
 
@@ -159,7 +169,7 @@
       }
       S.tournament = list.filter(function (t) { return t.id === S.tid; })[0] || null;
       if (!S.tournament) {
-        S.teams = []; S.matches = []; S.manual = { pool: {}, cross: {} }; S.manualRows = []; S.log = [];
+        S.teams = []; S.players = []; S.matches = []; S.manual = { pool: {}, cross: {} }; S.manualRows = []; S.log = [];
         return null;
       }
       var q = 'tournament_id=eq.' + S.tid;
@@ -169,9 +179,12 @@
         request('/rest/v1/manual_order?' + q + '&select=scope,team_id,order_no'),
         request('/rest/v1/score_log?select=*&order=id.desc&limit=80'),
         // null = unknown (e.g. the has_event_code migration is not applied yet)
-        rpc('has_event_code', { p_tournament_id: S.tid }).then(function (v) { return v === true; }, function () { return null; })
+        rpc('has_event_code', { p_tournament_id: S.tid }).then(function (v) { return v === true; }, function () { return null; }),
+        // Players exist only in Draw & Captains tournaments.
+        S.tournament.format === 'captains' ? request('/rest/v1/players?' + q + '&select=*&order=name.asc') : []
       ]).then(function (r) {
         S.hasCode = r[4];
+        S.players = r[5] || [];
         S.teams = r[0];
         S.matches = r[1];
         S.manualRows = r[2];
@@ -188,11 +201,16 @@
     D = L.deriveTournament({
       teams: S.teams, matches: S.matches, manual: S.manual,
       poolsFinalized: !!(S.tournament && S.tournament.pools_finalized),
-      format: S.tournament && S.tournament.format
+      format: S.tournament && S.tournament.format,
+      players: S.players
     });
+    POOLS = D.pools || ALL_POOLS;
   }
 
   function isSwiss() { return !!S.tournament && S.tournament.format === 'swiss'; }
+  function isCaptains() { return !!S.tournament && S.tournament.format === 'captains'; }
+  function playerName(id) { var p = S.players.filter(function (x) { return x.id === id; })[0]; return p ? p.name : ''; }
+  function doublesTeams() { return S.teams.filter(function (t) { return !t.fours; }); }
 
   /** Run an action, report the outcome, reload, redraw. */
   function act(fn, okMessage) {
@@ -240,7 +258,8 @@
   }
 
   function tabs() {
-    var items = [['overview', 'Overview'], ['teams', isSwiss() ? 'Teams & rounds' : 'Teams & schedule'], ['games', 'Games'], ['finalize', 'Ties & finalize'], ['activity', 'Activity']];
+    var items = [['overview', 'Overview'], ['teams', isSwiss() ? 'Teams & rounds' : isCaptains() ? 'Players & draw' : 'Teams & schedule'], ['games', 'Games'], ['finalize', 'Ties & finalize'], ['activity', 'Activity']];
+    if (isCaptains()) items.splice(4, 0, ['draft', '4s draft']);
     var html = '<div class="hub-tabs">';
     items.forEach(function (i) {
       html += '<button type="button" class="hub-tab' + (S.view === i[0] ? ' is-active' : '') + '" data-act="view" data-view="' + i[0] + '">' + i[1] + '</button>';
@@ -274,16 +293,25 @@
     D: ['Danny & Sandy', 'Bonnie & Clyde', 'Beyoncé & Jay-Z', 'Johnny & June', 'Sonny & Cher']
   };
 
+  // Draw & Captains test players: the first names from the first 8 test teams.
+  function testPlayerNames() {
+    var names = [];
+    ALL_POOLS.forEach(function (p) {
+      TEST_TEAMS[p].slice(0, 2).forEach(function (team) { team.split(' & ').forEach(function (n) { names.push(n); }); });
+    });
+    return names;
+  }
+
   function testTeamRows(tournamentId, format) {
     var rows = [];
     if (format === 'swiss') {
       // 16 teams: the first four of each pool list, with no pools.
-      POOLS.forEach(function (p) {
+      ALL_POOLS.forEach(function (p) {
         TEST_TEAMS[p].slice(0, 4).forEach(function (name) { rows.push({ tournament_id: tournamentId, name: name }); });
       });
       return rows;
     }
-    POOLS.forEach(function (p) {
+    ALL_POOLS.forEach(function (p) {
       TEST_TEAMS[p].forEach(function (name, i) {
         rows.push({ tournament_id: tournamentId, name: name, pool: p, slot: i + 1 });
       });
@@ -302,10 +330,12 @@
       var scored = poolGames.filter(hasScore).length;
       var sw = isSwiss() ? D.swiss : null;
       html += '<div class="hub-panel"><h3>' + esc(t.name) + '</h3>' +
-        '<p>' + (isSwiss() ? 'Swiss (16 teams) · ' : 'Pools (20 teams) · ') + S.teams.length + ' teams · ' +
+        '<p>' + (isSwiss() ? 'Swiss (16 teams) · ' + S.teams.length + ' teams · ' : isCaptains() ? 'Draw & Captains · ' + S.players.length + ' players · ' : 'Pools (20 teams) · ' + S.teams.length + ' teams · ') +
         (sw ? (sw.currentRound ? 'round ' + sw.currentRound + ' · ' : '') + scored + ' of ' + poolGames.length + ' Swiss games scored · ' +
           (t.pools_finalized ? 'Swiss finalized' : 'Swiss open')
-        : scored + ' of ' + poolGames.length + ' pool games scored · ' + (t.pools_finalized ? 'pools finalized' : 'pools open')) +
+        : isCaptains() && !poolGames.length ? 'partners not drawn yet'
+        : scored + ' of ' + poolGames.length + ' pool games scored · ' + (t.pools_finalized ? 'pools finalized' : 'pools open') +
+          (isCaptains() && D && D.fours && D.fours.started ? ' · 4s draft: ' + (D.fours.complete ? 'done' : D.fours.picks.length + ' of 12 picks') : '')) +
         (t.is_current ? ' · shown on the site' : ' · not shown on the site') + '</p>';
       if (S.hasCode === false) html += noCodeWarning();
       if (!t.is_current) html += '<button type="button" data-act="make-current">Show this tournament on the site</button>';
@@ -345,9 +375,11 @@
       '<label>Format<select id="new-format" class="hub-select">' +
         opt('pools', 'Pools: 20 teams, 4 pools of 5, then brackets', true) +
         opt('swiss', 'Swiss: 16 teams, 3 wins or 3 losses, then brackets') +
+        opt('captains', 'Draw & Captains: 16 players, doubles then 4s') +
       '</select></label>' +
+      '<div id="new-players-wrap" hidden><label>Players<textarea id="new-players" rows="6" placeholder="One name per line (you can add them later too)"></textarea></label></div>' +
       '<input id="new-code" type="text" autocomplete="off" placeholder="Event code (at least 6 characters; you can set it later)" style="margin-bottom:0.6em">' +
-      '<div class="hub-toggles">' + toggle('new-test-teams', false, 'Fill it with test teams (20 for pools, 16 for Swiss), for testing') + '</div>' +
+      '<div class="hub-toggles">' + toggle('new-test-teams', false, 'Fill it with test teams (20 for pools, 16 for Swiss, 16 players for Draw & Captains), for testing') + '</div>' +
       '<button type="button" data-act="new-tournament">Create tournament</button></div>';
     return html;
   }
@@ -409,6 +441,7 @@
     var t = S.tournament;
     if (!t) return '<p>Create a tournament first.</p>';
     if (isSwiss()) return swissRoundsPanel() + teamsList(false);
+    if (isCaptains()) return partnersPanel() + playersPanel();
     var html = '';
     var poolGames = S.matches.filter(function (m) { return m.stage === 'pool'; });
     var ready = POOLS.every(function (p) {
@@ -479,6 +512,231 @@
     return '<button type="button" data-act="' + action + '"' + (danger ? '' : '') + '>' + esc(label) + '</button>';
   }
 
+  // ---- Draw & Captains: players, partners and the 4s draft
+
+  function parseNames(text) {
+    var seen = {};
+    return String(text || '').split(/[\n,]/).map(function (n) { return n.trim().replace(/\s+/g, ' ').slice(0, 40); })
+      .filter(function (n) { if (!n || seen[n.toLowerCase()]) return false; seen[n.toLowerCase()] = true; return true; });
+  }
+
+  function poolGames() { return S.matches.filter(function (m) { return m.stage === 'pool'; }); }
+
+  // The current draw as set_partners takes it: [{ pool, slot, players: [id, id] }].
+  function currentLayout() {
+    return doublesTeams().filter(function (t) { return t.pool; }).map(function (t) {
+      var ps = S.players.filter(function (p) { return p.team_id === t.id; });
+      // Keep the order of the team's name ("First & Second").
+      ps.sort(function (a, b) { return t.name.indexOf(a.name) - t.name.indexOf(b.name); });
+      return { pool: t.pool, slot: t.slot, players: ps.map(function (p) { return p.id; }) };
+    });
+  }
+
+  function playersPanel() {
+    var drawn = doublesTeams().length > 0;
+    var html = '<div class="hub-panel"><h3>Players (' + S.players.length + ')</h3>';
+    if (!S.players.length) html += '<p class="hub-muted">No players yet. Add the 16 names below.</p>';
+    S.players.forEach(function (p) {
+      html += '<div class="hub-game" data-player="' + esc(p.id) + '"><div class="hub-game-row">' +
+        '<div class="hub-game-teams"><input class="pl-name" type="text" value="' + esc(p.name) + '" aria-label="Player name"></div>' +
+        '<div class="hub-game-act"><button type="button" data-act="player-save" data-id="' + esc(p.id) + '">Save</button>' +
+        (drawn ? '' : ' <button type="button" data-act="player-delete" data-id="' + esc(p.id) + '">Delete</button>') + '</div></div></div>';
+    });
+    if (drawn) {
+      html += '<p class="hub-muted" style="margin-top:0.8em">Partners are drawn, so players can be renamed but not added or removed.' +
+        (poolGames().length ? '' : ' Clear the draw to change the list.') + '</p></div>';
+      return html;
+    }
+    html += '</div><div class="hub-panel"><h3>Add players</h3>' +
+      '<textarea id="add-players" rows="6" placeholder="One name per line, or paste them all"></textarea>' +
+      '<button type="button" class="hub-primary" data-act="players-add" style="margin-top:0.6em">Add players</button></div>';
+    return html;
+  }
+
+  function addPlayers() {
+    var have = {};
+    S.players.forEach(function (p) { have[p.name.toLowerCase()] = true; });
+    var names = parseNames(val('add-players')).filter(function (n) { return !have[n.toLowerCase()]; });
+    if (!names.length) { flash('Type at least one new name.', true); render(); return; }
+    if (S.players.length + names.length > L.CAPTAINS.players) {
+      flash('That would make ' + (S.players.length + names.length) + ' players; the draw needs exactly ' + L.CAPTAINS.players + '.', true); render(); return;
+    }
+    act(function () {
+      return request('/rest/v1/players', 'POST', names.map(function (n) { return { tournament_id: S.tid, name: n }; }));
+    }, 'Added ' + names.length + ' player' + (names.length === 1 ? '' : 's') + '.');
+  }
+
+  // Renaming a player also renames their teams ("A & B", "Team A").
+  function savePlayer(id) {
+    var row = document.querySelector('[data-player="' + id + '"]');
+    var name = row.querySelector('.pl-name').value.trim().replace(/\s+/g, ' ');
+    var p = S.players.filter(function (x) { return x.id === id; })[0];
+    if (!name) { flash('A player needs a name.', true); render(); return; }
+    if (!p || name === p.name) return;
+    var renames = [];
+    if (p.team_id) {
+      var t = D.teamById[p.team_id];
+      var mates = S.players.filter(function (x) { return x.team_id === p.team_id; })
+        .sort(function (a, b) { return t.name.indexOf(a.name) - t.name.indexOf(b.name); })
+        .map(function (x) { return x.id === id ? name : x.name; }).join(' & ');
+      renames.push([p.team_id, { name: mates, players: mates }]);
+    }
+    if (p.captain_pick && p.four_team_id) renames.push([p.four_team_id, { name: 'Team ' + name }]);
+    act(function () {
+      return request('/rest/v1/players?id=eq.' + id, 'PATCH', { name: name }).then(function () {
+        return Promise.all(renames.map(function (r) { return request('/rest/v1/teams?id=eq.' + r[0], 'PATCH', r[1]); }));
+      });
+    }, 'Renamed to ' + name + '.');
+  }
+
+  function partnersPanel() {
+    var t = S.tournament;
+    var games = poolGames();
+    var teams = doublesTeams();
+    var html = '<div class="hub-panel"><h3>Partners</h3>';
+    if (!teams.length) {
+      if (S.players.length !== L.CAPTAINS.players) {
+        return html + '<p class="hub-muted">The draw needs exactly ' + L.CAPTAINS.players + ' players (now ' + S.players.length + ').</p></div>';
+      }
+      return html + '<p>Draws the 16 players into 8 teams of two at random, and the teams into pools A and B. ' +
+        'You can draw again or swap players until you create the schedule.</p>' +
+        '<button type="button" class="hub-primary" data-act="draw-partners">Draw partners</button></div>';
+    }
+    var locked = games.length > 0;
+    if (!locked) html += '<p class="hub-muted">' + (S.swapFrom ? '<strong>' + esc(playerName(S.swapFrom)) + '</strong> selected. Tap another player to swap them, or tap again to cancel.' : 'Tap two players to swap them.') + '</p>';
+    html += '<div class="adm-pairs">';
+    POOLS.forEach(function (p) {
+      html += '<div><div class="adm-pool">Pool ' + p + '</div>';
+      D.byPool[p].forEach(function (tm) {
+        var ps = currentLayout().filter(function (x) { return x.pool === p && x.slot === tm.slot; })[0];
+        html += '<div class="adm-pair">' + (ps ? ps.players.map(function (pid) {
+          if (locked) return '<span>' + esc(playerName(pid)) + '</span>';
+          return '<button type="button" class="adm-player' + (S.swapFrom === pid ? ' is-on' : '') + '" data-act="swap-pick" data-id="' + esc(pid) + '"' +
+            (S.swapFrom === pid ? ' aria-pressed="true"' : '') + '>' + esc(playerName(pid)) + '</button>';
+        }).join('<span class="adm-amp">&amp;</span>') : esc(tm.name)) + '</div>';
+      });
+      html += '</div>';
+    });
+    html += '</div>';
+    if (!locked) {
+      html += '<p>Pools of 4 play 6 games each, every pair once: pool A on court 1, pool B on court 2. Once the schedule is made, the partners are set.</p>' +
+        '<div class="adm-actions"><button type="button" class="hub-primary" data-act="schedule-create">Create the schedule</button>' +
+        confirmOr('draw-again', 'Draw again', 'This replaces every pair with a new random draw.') + '</div>' +
+        confirmOr('draw-clear', 'Clear the draw', 'This removes the pairs so players can be added or removed.');
+      return html + '</div>';
+    }
+    var anyScore = games.some(hasScore);
+    html += '<p>' + games.length + ' pool games are set up (pool A on court 1, pool B on court 2).</p>';
+    if (!anyScore && !t.pools_finalized) {
+      html += confirmOr('schedule-delete', 'Delete the schedule', 'This deletes all pool games so partners can be changed.');
+    } else {
+      html += '<p class="hub-muted">The schedule is locked in because scores have been entered.</p>';
+    }
+    html += fillPanel(games);
+    return html + '</div>';
+  }
+
+  function drawPartners() {
+    var pairs = L.drawPartners(S.players.map(function (p) { return p.id; }));
+    S.swapFrom = null;
+    act(function () { return rpc('set_partners', { p_tournament_id: S.tid, p_pairs: pairs }); }, 'Partners drawn.');
+  }
+
+  function swapPick(id) {
+    if (!S.swapFrom || S.swapFrom === id) { S.swapFrom = S.swapFrom === id ? null : id; render(); return; }
+    var a = S.swapFrom, b = id;
+    var layout = currentLayout();
+    var sameTeam = layout.some(function (x) { return x.players.indexOf(a) >= 0 && x.players.indexOf(b) >= 0; });
+    S.swapFrom = null;
+    if (sameTeam) { flash(playerName(a) + ' and ' + playerName(b) + ' are already partners.', true); render(); return; }
+    act(function () { return rpc('set_partners', { p_tournament_id: S.tid, p_pairs: L.swapPartners(layout, a, b) }); },
+      'Swapped ' + playerName(a) + ' and ' + playerName(b) + '.');
+  }
+
+  // The draft board: one column per captain, picks in order.
+  function draftBoard() {
+    var f = D.fours;
+    var html = '<div class="adm-board">';
+    f.teams.forEach(function (t) {
+      html += '<div><div class="adm-board-hd"><strong>' + esc(t.captain.name) + '</strong><small>pick ' + t.pick + '</small></div>';
+      for (var i = 1; i < 4; i++) {
+        var p = t.players[i];
+        var next = !p && f.onClock && f.onClock.captain_pick === t.pick && i === t.players.length;
+        html += '<div class="adm-board-c' + (next ? ' is-next' : '') + '">' + (p ? esc(p.name) : next ? 'next' : '') + '</div>';
+      }
+      html += '</div>';
+    });
+    return html + '</div>';
+  }
+
+  function draftView() {
+    var f = D.fours;
+    var html = '';
+    var fin = (D.bracketGames.winners || []).filter(function (g) { return g.id === 'W-F'; })[0];
+    if (!f.started) {
+      html += '<div class="hub-panel"><h3>Captains</h3>';
+      if (!fin || fin.status !== 'final') {
+        return html + '<p class="hub-muted">The draft starts once the doubles final has a score. The 4 players in the final become the captains.</p></div>';
+      }
+      var champs = fin.winner;
+      var loser = fin.winner === fin.teamA ? fin.teamB : fin.teamA;
+      var won = fin.winner === fin.teamA ? [fin.scoreA, fin.scoreB] : [fin.scoreB, fin.scoreA];
+      html += '<p>The doubles final is in: ' + esc(teamName(champs)) + ' beat ' + esc(teamName(loser)) + ' ' + won[0] + '–' + won[1] +
+        '. Give each captain the pick number agreed in person.</p>';
+      var finalists = f.finalists.slice().sort(function (a, b) { return (a.team_id === champs ? 0 : 1) - (b.team_id === champs ? 0 : 1) || a.name.localeCompare(b.name); });
+      finalists.forEach(function (p) {
+        html += '<div class="hub-entry-scores adm-cap"><label style="flex:3">' + esc(p.name) + (p.team_id === champs ? ' <small>· champion</small>' : '') + '</label>' +
+          '<select class="cap-pick hub-select" data-player="' + esc(p.id) + '" aria-label="Pick number for ' + esc(p.name) + '" style="flex:2">' +
+          '<option value="">Pick…</option>' + [1, 2, 3, 4].map(function (n) { return opt(String(n), 'Pick ' + n); }).join('') + '</select></div>';
+      });
+      html += '<p class="hub-muted">Snake order: 1-2-3-4, then 4-3-2-1, then 1-2-3-4, so each captain makes 3 picks.</p>' +
+        '<button type="button" class="hub-primary" data-act="draft-start">Start the draft</button></div>';
+      return html;
+    }
+    var fourScored = f.rows.some(hasScore);
+    if (!f.complete) {
+      var c = f.onClock;
+      html += '<div class="adm-clock"><div class="adm-clock-k">Pick ' + f.nextPick + ' of 12</div><div class="adm-clock-big">' + esc(c.name) + ' is picking</div>' +
+        (f.after.length ? '<div class="hub-muted">Then ' + f.after.map(function (x) { return esc(x.name); }).join(', then ') + '</div>' : '') + '</div>';
+      html += '<div class="hub-panel"><h3>Tap the player ' + esc(c.name) + ' picks</h3>';
+      f.available.forEach(function (p) {
+        html += '<div class="hub-game"><div class="hub-game-row"><div class="hub-game-teams adm-avail">' + esc(p.name) + '</div>' +
+          '<div class="hub-game-act"><button type="button" data-act="draft-pick" data-id="' + esc(p.id) + '">Pick</button></div></div></div>';
+      });
+      html += '</div>';
+    } else {
+      html += '<div class="hub-panel"><h3>Draft complete</h3><p>All 12 picks are in. The 4s bracket is live: the doubles champions\u2019 teams play each other, ' +
+        'the runners-up\u2019s teams play each other, then the final. Scores go in on the Games tab under 4s bracket.</p></div>';
+    }
+    var last = f.picks[f.picks.length - 1];
+    if (last && !fourScored) {
+      var by = f.teams.filter(function (t) { return t.id === last.four_team_id; })[0];
+      html += '<p><button type="button" data-act="draft-undo">Undo the last pick (' + esc(last.name) + ' to ' + esc(by ? by.captain.name : '') + ')</button></p>';
+    }
+    html += '<div class="hub-panel"><h3>Teams' + (f.complete ? '' : ' so far') + '</h3>' + draftBoard() + '</div>';
+    html += '<div class="hub-panel"><h3>Start over</h3>';
+    if (fourScored) {
+      html += '<p class="hub-muted">A 4s game has a score, so the draft is locked. Clear the 4s scores first to change it.</p></div>';
+    } else {
+      html += '<p class="hub-muted">Removes the captains, every pick and the 4s teams, so the pick order can be entered again.</p>' +
+        confirmOr('draft-reset', 'Reset the draft', 'This throws away every pick.') + '</div>';
+    }
+    return html;
+  }
+
+  function startDraft() {
+    var picks = {};
+    var ok = true;
+    Array.prototype.forEach.call(root.querySelectorAll('.cap-pick'), function (sel) {
+      var n = parseInt(sel.value, 10);
+      if (!n || picks[n]) ok = false; else picks[n] = sel.getAttribute('data-player');
+    });
+    if (!ok || Object.keys(picks).length !== 4) { flash('Give each captain a different pick number from 1 to 4.', true); render(); return; }
+    act(function () {
+      return rpc('start_draft', { p_tournament_id: S.tid, p_captains: [picks[1], picks[2], picks[3], picks[4]] });
+    }, 'The draft has started. ' + playerName(picks[1]) + ' picks first.');
+  }
+
   // ---- Games
 
   function gameInfo(m) {
@@ -492,8 +750,8 @@
     var tpl = D.templates[m.stage].filter(function (x) { return x.id === m.bracket_game; })[0];
     return {
       title: gameTitle(m.bracket_game),
-      a: g && g.teamA ? teamName(g.teamA) : slotLabel(tpl.a),
-      b: g && g.teamB ? teamName(g.teamB) : slotLabel(tpl.b),
+      a: g && g.teamA ? teamName(g.teamA) : slotLabel(tpl.a, m.stage),
+      b: g && g.teamB ? teamName(g.teamB) : slotLabel(tpl.b, m.stage),
       ready: !!(g && g.teamA && g.teamB)
     };
   }
@@ -503,7 +761,10 @@
     var filters = isSwiss()
       ? D.swiss.rounds.map(function (r) { return ['R' + r.round, 'Round ' + r.round]; })
       : POOLS.map(function (p) { return [p, 'Pool ' + p]; });
-    if (S.tournament.pools_finalized) filters = filters.concat([['winners', 'Winners bracket'], ['losers', 'Losers bracket']]);
+    if (isCaptains()) {
+      if (S.tournament.pools_finalized) filters.push(['winners', 'Doubles bracket']);
+      if (D.fours && D.fours.rows.length) filters.push(['fours', '4s bracket']);
+    } else if (S.tournament.pools_finalized) filters = filters.concat([['winners', 'Winners bracket'], ['losers', 'Losers bracket']]);
     if (!filters.some(function (f) { return f[0] === S.gameFilter; })) S.gameFilter = filters.length ? filters[isSwiss() && !S.tournament.pools_finalized ? Math.max(0, D.swiss.rounds.length - 1) : 0][0] : 'A';
     var html = '<div class="hub-tabs">';
     filters.forEach(function (f) {
@@ -524,12 +785,13 @@
     }
     if (!list.length) return html + '<p class="hub-muted">No games here yet.</p>';
     html += '<p class="hub-muted">Changes made here are logged and bypass the event code and the locks.</p>';
-    var bracketTab = S.gameFilter === 'winners' || S.gameFilter === 'losers';
+    var bracketTab = S.gameFilter === 'winners' || S.gameFilter === 'losers' || S.gameFilter === 'fours';
     // Default courts (winners 1-2, losers 3-4); "Auto" keeps the default.
     var autoCourt = bracketTab ? L.playoffSchedule(D.templates, {}, {}).byGame : null;
     if (bracketTab) {
-      html += '<p class="hub-muted">Each bracket game has a court: by default winners play on courts 1 and 2, losers on 3 and 4, ' +
-        'in round order. Change a court below; players see each court\'s game on now and the one up next.</p>';
+      html += '<p class="hub-muted">Each bracket game has a court: by default ' +
+        (isCaptains() ? 'each round is split between courts 1 and 2' : 'winners play on courts 1 and 2, losers on 3 and 4') +
+        ', in round order. Change a court below; players see each court\'s game on now and the one up next.</p>';
     }
     if (swissRound && swissRound < D.swiss.currentRound) {
       html += '<p class="hub-muted">Round ' + (swissRound + 1) + ' has already been drawn. Changing a score here updates the standings, ' +
@@ -542,7 +804,7 @@
         '<div class="hub-game-teams"><div class="' + (scored && m.score_a > m.score_b ? 'is-win' : '') + '"><span>' + esc(gi.a) + '</span><span class="hub-score">' + (scored ? m.score_a : '') + '</span></div>' +
         '<div class="' + (scored && m.score_b > m.score_a ? 'is-win' : '') + '"><span>' + esc(gi.b) + '</span><span class="hub-score">' + (scored ? m.score_b : '') + '</span></div>' +
         ((m.is_forfeit ? '<span class="hub-tag">Forfeit</span>' : '') + (m.edit_count > 0 ? '<span class="hub-tag">Edited ' + m.edit_count + 'x</span>' : '')) + '</div>' +
-        '<div class="hub-game-act">' + (gi.ready ? '<button type="button" data-act="game-edit" data-id="' + esc(m.id) + '">' + (scored ? 'Change' : 'Enter') + '</button>' : '<span class="hub-why">Waiting on earlier games.</span>') + '</div></div>';
+        '<div class="hub-game-act">' + (gi.ready ? '<button type="button" data-act="game-edit" data-id="' + esc(m.id) + '">' + (scored ? 'Change' : 'Enter') + '</button>' : '<span class="hub-why">' + (m.stage === 'fours' && !D.bracketGames.fours ? 'Waiting on the doubles final.' : 'Waiting on earlier games.') + '</span>') + '</div></div>';
       if (bracketTab && !scored && autoCourt[m.bracket_game]) {
         var def = autoCourt[m.bracket_game].court;
         html += '<div class="hub-court-pick"><label>Court <select class="hub-select" data-court-for="' + esc(m.id) + '">' +
@@ -711,7 +973,7 @@
       html += '<p>Pool play is finalized and the brackets are live.</p>' +
         confirmOr('reopen', 'Reopen pool play', 'This removes the brackets so pool scores can be changed. Any bracket scores entered will be lost.');
     } else if (!S.matches.some(function (m) { return m.stage === 'pool'; })) {
-      html += '<p class="hub-muted">Create the pool schedule first (Teams &amp; schedule tab).</p>';
+      html += '<p class="hub-muted">Create the pool schedule first (' + (isCaptains() ? 'Players &amp; draw' : 'Teams &amp; schedule') + ' tab).</p>';
     } else {
       var open = [];
       POOLS.forEach(function (p) {
@@ -723,6 +985,12 @@
       if (anyOpen) open.push('A tie above needs your decision.');
       if (open.length) {
         html += '<p>Not ready yet:</p><ul>' + open.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>';
+      } else if (D.seeds && D.seeds.ready && isCaptains()) {
+        var sd = D.seeds.winnersSeeds;
+        var vs = function (x, y) { return esc(teamName(sd[x])) + ' v ' + esc(teamName(sd[y])); };
+        html += '<p>Both pools are complete and every tie is settled. All 8 teams play one bracket:</p>' +
+          '<p><strong>Quarterfinals:</strong> A1 v B4: ' + vs(0, 7) + ' · B2 v A3: ' + vs(3, 4) + ' · B1 v A4: ' + vs(1, 6) + ' · A2 v B3: ' + vs(2, 5) + '</p>' +
+          confirmOr('finalize', 'Finalize pools and create the bracket', 'Pool scores will be frozen for players.');
       } else if (D.seeds && D.seeds.ready) {
         html += '<p>All pools are complete and every tie is settled. Seeds:</p>' +
           '<p><strong>Winners bracket:</strong> ' + D.seeds.winnersSeeds.map(function (id, i) { return (i + 1) + '. ' + esc(teamName(id)); }).join(' · ') + '</p>' +
@@ -767,6 +1035,7 @@
     else if (S.view === 'teams') html += teamsView();
     else if (S.view === 'games') html += gamesView();
     else if (S.view === 'finalize') html += finalizeView();
+    else if (S.view === 'draft' && isCaptains()) html += draftView();
     else html += activityView();
     root.innerHTML = html;
     fitTabs();
@@ -847,7 +1116,11 @@
   // for a real event.
   function isTestTournament() {
     var names = {};
-    POOLS.forEach(function (p) { TEST_TEAMS[p].forEach(function (n) { names[n] = true; }); });
+    if (isCaptains()) {
+      testPlayerNames().forEach(function (n) { names[n] = true; });
+      return S.players.length > 0 && S.players.every(function (p) { return names[p.name]; });
+    }
+    ALL_POOLS.forEach(function (p) { TEST_TEAMS[p].forEach(function (n) { names[n] = true; }); });
     return S.teams.length > 0 && S.teams.every(function (tm) { return names[tm.name]; });
   }
 
@@ -905,7 +1178,12 @@
         rows.push({ tournament_id: S.tid, stage: 'pool', pool: p, game_number: g.gameNumber, court: g.court, team_a: g.teamA, team_b: g.teamB });
       });
     });
-    act(function () { return request('/rest/v1/matches', 'POST', rows); }, 'Created ' + rows.length + ' pool games.');
+    var startStage = isCaptains() && S.tournament.status === 'setup';
+    act(function () {
+      return request('/rest/v1/matches', 'POST', rows).then(function () {
+        return startStage ? request('/rest/v1/tournaments?id=eq.' + S.tid, 'PATCH', { status: 'pool_play' }) : null;
+      });
+    }, 'Created ' + rows.length + ' pool games.');
   }
 
   function saveGame(id, clear) {
@@ -989,22 +1267,27 @@
         var nn = val('new-name').trim();
         if (!nn) { flash('Give the tournament a name.', true); render(); break; }
         var withTeams = isOn('new-test-teams');
-        var fmt = val('new-format') === 'swiss' ? 'swiss' : 'pools';
+        var fmt = ['swiss', 'captains'].indexOf(val('new-format')) >= 0 ? val('new-format') : 'pools';
+        var newPlayers = fmt === 'captains' ? parseNames(val('new-players')) : [];
+        if (withTeams && fmt === 'captains') newPlayers = testPlayerNames();
         var newCode = val('new-code').trim();
         if (newCode && newCode.length < 6) { flash('The event code must be at least 6 characters.', true); render(); break; }
         act(function () {
           var body = { name: nn, status: 'setup' };
-          if (fmt === 'swiss') body.format = 'swiss'; // pools is the database default
+          if (fmt !== 'pools') body.format = fmt; // pools is the database default
           return request('/rest/v1/tournaments', 'POST', body, { Prefer: 'return=representation' })
             .then(function (rows) {
               if (!rows || !rows[0]) return null;
               S.tid = rows[0].id;
               return Promise.all([
-                withTeams ? request('/rest/v1/teams', 'POST', testTeamRows(S.tid, fmt)) : null,
+                withTeams && fmt !== 'captains' ? request('/rest/v1/teams', 'POST', testTeamRows(S.tid, fmt)) : null,
+                newPlayers.length ? request('/rest/v1/players', 'POST', newPlayers.map(function (n) { return { tournament_id: S.tid, name: n }; })) : null,
                 newCode ? rpc('set_event_code', { p_tournament_id: S.tid, p_code: newCode }).then(function () { S.qrCode = newCode; }) : null
               ]);
             });
-        }, (withTeams
+        }, (fmt === 'captains'
+          ? 'Tournament created' + (newPlayers.length ? ' with ' + newPlayers.length + ' players' : '') + '. Next: draw partners on the Players & draw tab.'
+          : withTeams
           ? (fmt === 'swiss' ? 'Tournament created with 16 test teams. Next: draw round 1 on the Teams & rounds tab.'
             : 'Tournament created with 20 test teams. Next: create the pool schedule on the Teams & schedule tab.')
           : 'Tournament created.') +
@@ -1027,6 +1310,33 @@
         act(function () { return request('/rest/v1/teams?id=eq.' + id, 'DELETE'); }, 'Team deleted.');
         break;
       case 'schedule-create': createSchedule(); break;
+      case 'players-add': addPlayers(); break;
+      case 'player-save': savePlayer(id); break;
+      case 'player-delete':
+        act(function () { return request('/rest/v1/players?id=eq.' + id, 'DELETE'); }, 'Player removed.');
+        break;
+      case 'draw-partners': drawPartners(null); break;
+      case 'draw-again': S.confirm = 'draw-again'; render(); break;
+      case 'draw-again-yes': S.confirm = null; drawPartners(null); break;
+      case 'draw-clear': S.confirm = 'draw-clear'; render(); break;
+      case 'draw-clear-yes':
+        S.swapFrom = null;
+        act(function () { return request('/rest/v1/teams?tournament_id=eq.' + tid + '&fours=eq.false', 'DELETE'); }, 'The draw is cleared.');
+        break;
+      case 'swap-pick': swapPick(id); break;
+      case 'draft-start': startDraft(); break;
+      case 'draft-pick': {
+        var who = playerName(id);
+        act(function () { return rpc('draft_pick', { p_tournament_id: tid, p_player: id }); }, who + ' picked.');
+        break;
+      }
+      case 'draft-undo':
+        act(function () { return rpc('draft_undo', { p_tournament_id: tid }); }, 'Last pick undone.');
+        break;
+      case 'draft-reset': S.confirm = 'draft-reset'; render(); break;
+      case 'draft-reset-yes':
+        act(function () { return rpc('reset_draft', { p_tournament_id: tid }); }, 'The draft is reset.');
+        break;
       case 'swiss-draw': S.confirm = 'swiss-draw'; render(); break;
       case 'swiss-draw-yes': S.confirm = null; drawSwissRound(); break;
       case 'swiss-undo': S.confirm = 'swiss-undo'; render(); break;
@@ -1088,6 +1398,11 @@
       var c = ev.target.value ? parseInt(ev.target.value, 10) : null;
       act(function () { return request('/rest/v1/matches?id=eq.' + encodeURIComponent(courtFor), 'PATCH', { court: c }); },
         c ? 'Moved to court ' + c + '.' : 'Back to its default court.');
+      return;
+    }
+    if (ev.target.id === 'new-format') {
+      var wrap = $('new-players-wrap');
+      if (wrap) wrap.hidden = ev.target.value !== 'captains';
       return;
     }
     if (ev.target.id === 'adm-tournament') {

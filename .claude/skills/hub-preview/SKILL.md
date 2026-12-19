@@ -38,14 +38,24 @@ means bad input; the message lists what is available.
 | `swiss-mid` | 16-team Swiss: round 1 done, round 2 drawn with 4 of 8 scored |
 | `swiss-done` | Swiss rounds finished (all teams at 3 wins or 3 losses), not finalized |
 | `swiss-playoffs` | Swiss finalized; both quarterfinal rounds scored |
+| `captains-setup` | Draw & Captains: 16 players in, partners not drawn |
+| `captains-pools` | Partners drawn, 2 pools of 4, some games scored |
+| `captains-pools-done` | All 12 pool games scored, not finalized |
+| `captains-playoffs` | Doubles bracket made, quarterfinals scored |
+| `captains-final` | Doubles final scored, 4s draft not started |
+| `captains-draft` | Captains set, 5 of 12 picks made |
+| `captains-fours` | Draft done, 4s semifinal 1 scored |
 
 Every scenario sets the event code `TEST`, and by default the page has it
 stored, so games are scoreable. Team ids are `TA1`–`TD5` for pools (pool,
-slot) and `S1`–`S16` for Swiss.
+slot) and `S1`–`S16` for Swiss. In captains scenarios, doubles teams are `CA1`…,
+4s teams `F<Captain>` (e.g. `FNia`) and players `P<Name>`.
 
 ## Views
 
-- Hub: `home`, `pools`, `A`–`D`, `brackets`, `team`, `swiss` (Swiss scenarios only).
+- Hub: `home`, `pools`, `A`–`D`, `brackets`, `team`, `swiss` (Swiss scenarios only),
+  `fours` (captains scenarios once the draft has started; pool views then
+  open through the 2s tab).
   On a phone, `pools` shows the pool list open (the Pools tab opens it), and
   `A`–`D` pick a pool from that list.
 - Host page, signed in: `host` (Overview), `host:teams`, `host:games`, `host:finalize`, `host:activity`.
@@ -56,7 +66,7 @@ slot) and `S1`–`S16` for Swiss.
 |---|---|
 | `--scenario, -s <name>` | Which tournament (default `pools-mid`) |
 | `--view, -v <view>` | Where to go (default `home`) |
-| `--team, -t <id or name part>` | Set "your team" (orange). Without it, the team picker is skipped |
+| `--team, -t <id or name part>` | Set "your team" (orange). In captains scenarios it matches a player name instead. Without it, the picker is skipped |
 | `--scroll <css>` | Scroll so this element is near the top before the shot |
 | `--click <css>` | Click this before the shot (repeatable; runs before `--scroll`) |
 | `--out, -o <file.png>` | Where to save. Default: `$PREVIEW_DIR` or `/tmp` |
@@ -100,7 +110,8 @@ await backend.install(page);            // before page.goto
 
 - The fake backend mirrors the database functions the pages call
   (`submit_score`, `admin_set_score`, `finalize_pools`, `reopen_pools`,
-  `has_event_code`, `set_event_code`, `is_admin`). When a migration in
+  `has_event_code`, `set_event_code`, `is_admin`, and for Draw & Captains
+  `set_partners`, `start_draft`, `draft_pick`, `draft_undo`, `reset_draft`). When a migration in
   `supabase/migrations/` changes what one of them does, or adds one the
   pages call, update `fake-backend.js` to match. An rpc it doesn't know
   answers 404 with "not implemented".

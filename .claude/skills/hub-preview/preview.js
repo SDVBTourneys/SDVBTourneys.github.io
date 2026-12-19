@@ -15,7 +15,7 @@ const backend = require('./fake-backend.js');
 const scenarios = require('./scenarios.js');
 
 const ROOT = path.resolve(__dirname, '../../..');
-const HUB_VIEWS = ['home', 'pools', 'A', 'B', 'C', 'D', 'brackets', 'team', 'swiss'];
+const HUB_VIEWS = ['home', 'pools', 'A', 'B', 'C', 'D', 'brackets', 'team', 'swiss', 'fours'];
 const HOST_VIEWS = ['overview', 'teams', 'games', 'finalize', 'activity'];
 
 function parseArgs(argv) {
@@ -86,9 +86,15 @@ async function main() {
   const isHost = o.view === 'host' || o.view.startsWith('host:');
   const hostTab = isHost ? (o.view.split(':')[1] || 'overview') : null;
 
-  // Pick "your team": an id (TA3, S5) or part of a name.
+  // Pick "your team": an id (TA3, S5) or part of a name. In Draw & Captains
+  // scenarios it picks a player instead (a name, e.g. Hana).
   let teamId = null;
-  if (o.team) {
+  let playerId = null;
+  if (o.team && data.players && data.players.length) {
+    const p = data.players.find((x) => x.id === o.team) || data.players.find((x) => x.name.toLowerCase().includes(o.team.toLowerCase()));
+    if (!p) throw new Error('No player matches "' + o.team + '". Players: ' + data.players.map((x) => x.name).join(', '));
+    playerId = p.id;
+  } else if (o.team) {
     const t = data.teams.find((x) => x.id === o.team) || data.teams.find((x) => x.name.toLowerCase().includes(o.team.toLowerCase()));
     if (!t) throw new Error('No team matches "' + o.team + '". Teams: ' + data.teams.map((x) => x.id + ' ' + x.name).join(', '));
     teamId = t.id;
@@ -108,11 +114,12 @@ async function main() {
     page.on('pageerror', (e) => problems.push('page error: ' + e.message));
     page.on('console', (m) => { if (m.type() === 'error') problems.push('console error: ' + m.text()); });
     await backend.install(page);
-    await page.addInitScript(([team, code, tid]) => {
+    await page.addInitScript(([team, player, code, tid]) => {
       if (team) localStorage.setItem('sdvb_team', team);
+      else if (player) localStorage.setItem('sdvb_player', player);
       else localStorage.setItem('sdvb_team_skip', tid); // no team-picker pop-up
       if (code) localStorage.setItem('sdvb_code', code);
-    }, [teamId, o.code ? scenarios.CODE : null, scenarios.TID]);
+    }, [teamId, playerId, o.code ? scenarios.CODE : null, scenarios.TID]);
 
     if (isHost) {
       await page.goto(base + 'admin.html');
@@ -142,8 +149,12 @@ async function main() {
           if (await menu.count()) {
             if ((await menu.first().textContent()).trim() === 'Pool ' + o.view) there = true;
             else await menu.first().click();
-          } else {
+          } else if (await page.locator('[data-act="tab"][data-view="pools"]').count()) {
             await page.locator('[data-act="tab"][data-view="pools"]').first().click();
+          } else {
+            // Draw & Captains after the draft: pools are under the 2s tab.
+            await page.locator('[data-act="tab"][data-view="brackets"]:visible').first().click();
+            await page.waitForTimeout(300);
           }
         }
         if (!there) {

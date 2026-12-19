@@ -28,8 +28,10 @@ showing point differentials.
 - Players use the public site (`index.html`) and its Tournament Hub (`#hub`).
 - The host uses an unlinked host page (`admin.html`) with overview, teams,
   games, finalize and activity tabs.
-- Formats: 4 pools of 5 with cross-pool seeding into brackets, or 16-team Swiss
-  into 8-team winners and losers brackets.
+- Formats: 4 pools of 5 with cross-pool seeding into brackets; 16-team Swiss
+  into 8-team winners and losers brackets; or Draw & Captains (16 players
+  drawn into doubles pairs, 2 pools of 4, an 8-team doubles bracket, then
+  the 4 doubles finalists draft 4s teams for a 4-team bracket).
 
 ## Capabilities and Constraints
 - Static GitHub Pages site on the HTML5 UP "Dimension" template, with a

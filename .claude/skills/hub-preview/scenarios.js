@@ -102,6 +102,71 @@ function bracketRows(kind, scored) {
   });
 }
 
+// Draw & Captains: 16 players (made-up first names), drawn into these pairs.
+// In each pool the lower slot always wins, so standings are slot order, and in
+// the bracket side A always wins: the doubles final is Dana & Kai (A1) over
+// Eli & Nia (B1).
+const PLAYERS = ['Alex', 'Bri', 'Cam', 'Dana', 'Eli', 'Fran', 'Gus', 'Hana', 'Ivy', 'Jules', 'Kai', 'Lena', 'Max', 'Nia', 'Omar', 'Pia'];
+const DRAW = { A: [['Dana', 'Kai'], ['Gus', 'Ivy'], ['Bri', 'Omar'], ['Hana', 'Max']], B: [['Eli', 'Nia'], ['Alex', 'Lena'], ['Cam', 'Pia'], ['Fran', 'Jules']] };
+// Pick order agreed in person, then the 12 picks in order.
+const CAPTAIN_ORDER = ['Nia', 'Kai', 'Eli', 'Dana'];
+const PICKS = ['Omar', 'Cam', 'Max', 'Ivy', 'Gus', 'Hana', 'Lena', 'Jules', 'Fran', 'Alex', 'Bri', 'Pia'];
+const pid = (name) => 'P' + name;
+
+// stage: 'setup' (players only) | 'pools' (some games) | 'pools-done' |
+// 'playoffs' (quarterfinals scored) | 'final' (doubles final scored) |
+// 'draft' (5 picks made) | 'fours' (draft done, semifinal 1 scored)
+function captains(stage) {
+  const r = rng(11);
+  const players = PLAYERS.map((n) => ({ id: pid(n), tournament_id: TID, name: n }));
+  const t = tournament({ format: 'captains', name: 'Summer Draw', status: stage === 'setup' ? 'setup' : 'pool_play' });
+  if (stage === 'setup') return { tournaments: [t], teams: [], players, matches: [] };
+  const teams = [];
+  const ms = [];
+  ['A', 'B'].forEach((p, pi) => {
+    const ids = DRAW[p].map((pair, i) => {
+      const id = 'C' + p + (i + 1);
+      teams.push({ id, tournament_id: TID, name: pair.join(' & '), players: pair.join(' & '), pool: p, slot: i + 1 });
+      pair.forEach((n) => { players.find((x) => x.name === n).team_id = id; });
+      return id;
+    });
+    L.generatePoolSchedule(ids, pi + 1).forEach((g) => {
+      const on = stage !== 'pools' || g.gameNumber <= (p === 'A' ? 4 : 2);
+      let sc = null;
+      if (on) { sc = [21, 9 + Math.floor(r() * 11)]; if (ids.indexOf(g.teamA) > ids.indexOf(g.teamB)) sc.reverse(); }
+      ms.push({ id: 'm' + p + g.gameNumber, tournament_id: TID, stage: 'pool', pool: p, game_number: g.gameNumber, court: g.court,
+        team_a: g.teamA, team_b: g.teamB, score_a: sc ? sc[0] : null, score_b: sc ? sc[1] : null });
+    });
+  });
+  if (stage === 'pools' || stage === 'pools-done') return { tournaments: [t], teams, players, matches: ms };
+
+  t.status = 'playoffs'; t.pools_finalized = true;
+  const feeds = { 'W-QF-1': 'W-SF-1', 'W-QF-2': 'W-SF-1', 'W-QF-3': 'W-SF-2', 'W-QF-4': 'W-SF-2', 'W-SF-1': 'W-F', 'W-SF-2': 'W-F' };
+  const done = stage === 'playoffs' ? ['W-QF-1', 'W-QF-2', 'W-QF-3', 'W-QF-4'] : Object.keys(feeds).concat('W-F');
+  Object.keys(feeds).concat('W-F').forEach((g, i) => {
+    const sc = done.includes(g) ? [21, 13 + (i % 3) * 2] : null;
+    ms.push({ id: 'b' + g, tournament_id: TID, stage: 'winners', bracket_game: g, feeds_into: feeds[g] || null, score_a: sc ? sc[0] : null, score_b: sc ? sc[1] : null });
+  });
+  if (stage === 'playoffs' || stage === 'final') return { tournaments: [t], teams, players, matches: ms };
+
+  CAPTAIN_ORDER.forEach((n, i) => {
+    const pl = players.find((x) => x.name === n);
+    pl.captain_pick = i + 1; pl.four_team_id = 'F' + n;
+    teams.push({ id: 'F' + n, tournament_id: TID, name: 'Team ' + n, players: n, pool: null, slot: null, fours: true });
+  });
+  const upto = stage === 'draft' ? 5 : 12;
+  PICKS.slice(0, upto).forEach((n, i) => {
+    const pl = players.find((x) => x.name === n);
+    pl.draft_pick = i + 1; pl.four_team_id = 'F' + CAPTAIN_ORDER[L.snakeSlot(i + 1) - 1];
+  });
+  if (stage === 'fours') {
+    ms.push({ id: 'cC-SF-1', tournament_id: TID, stage: 'fours', bracket_game: 'C-SF-1', feeds_into: 'C-F', score_a: 19, score_b: 21 });
+    ms.push({ id: 'cC-SF-2', tournament_id: TID, stage: 'fours', bracket_game: 'C-SF-2', feeds_into: 'C-F', score_a: null, score_b: null });
+    ms.push({ id: 'cC-F', tournament_id: TID, stage: 'fours', bracket_game: 'C-F', feeds_into: null, score_a: null, score_b: null });
+  }
+  return { tournaments: [t], teams, players, matches: ms };
+}
+
 const SCENARIOS = {
   'empty': {
     about: 'A tournament in setup with no teams yet.',
@@ -143,7 +208,14 @@ const SCENARIOS = {
       return { tournaments: [tournament({ format: 'swiss', name: 'Preview Swiss', status: 'playoffs', pools_finalized: true })],
         teams: s.teams, matches: s.matches.concat(bracketRows('swiss', scored)), manual_order: s.manual_order };
     }
-  }
+  },
+  'captains-setup': { about: 'Draw & Captains: 16 players entered, partners not drawn yet.', build: () => captains('setup') },
+  'captains-pools': { about: 'Draw & Captains: partners drawn, pool A 4 of 6 played, pool B 2 of 6.', build: () => captains('pools') },
+  'captains-pools-done': { about: 'Draw & Captains: all 12 pool games scored, not finalized.', build: () => captains('pools-done') },
+  'captains-playoffs': { about: 'Draw & Captains: doubles bracket live, quarterfinals scored.', build: () => captains('playoffs') },
+  'captains-final': { about: 'Draw & Captains: doubles final scored (Dana & Kai beat Eli & Nia), draft not started.', build: () => captains('final') },
+  'captains-draft': { about: 'Draw & Captains: 4s draft under way, 5 of 12 picks made (Eli on the clock).', build: () => captains('draft') },
+  'captains-fours': { about: 'Draw & Captains: draft done, 4s semifinal 1 scored.', build: () => captains('fours') }
 };
 
 function build(name, opts) {

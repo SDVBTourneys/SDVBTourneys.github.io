@@ -16,8 +16,9 @@
   var CFG = window.SDVB_CONFIG || {};
   var POLL_MS = 8000;
   var RETRY_MS = 10000;
-  var POOLS = ['A', 'B', 'C', 'D'];
-  var KEYS = { team: 'sdvb_team', code: 'sdvb_code', queue: 'sdvb_queue', skip: 'sdvb_team_skip', sort: 'sdvb_results_sort' };
+  var ALL_POOLS = ['A', 'B', 'C', 'D'];
+  var POOLS = ALL_POOLS; // the pools this tournament uses (set in render)
+  var KEYS = { team: 'sdvb_team', player: 'sdvb_player', code: 'sdvb_code', queue: 'sdvb_queue', skip: 'sdvb_team_skip', sort: 'sdvb_results_sort' };
 
   var state = {
     open: false,
@@ -25,6 +26,7 @@
     error: null,
     tournament: null,
     teams: [],
+    players: [],
     matches: [],
     manual: { pool: {}, cross: {} },
     view: 'home',
@@ -43,6 +45,10 @@
     queue: [],
     updatedAt: null,
     myTeam: null,
+    // Draw & Captains: you pick yourself (a player). myTeam is then your
+    // doubles team and myFour your 4s team.
+    myPlayer: null,
+    myFour: null,
     sig: '',
     polls: 0,
     deferred: false
@@ -78,13 +84,18 @@
 
   var ROUND_TITLES = {
     winners: ['Round 1', 'Quarterfinals', 'Semifinals', 'Final'],
-    losers: ['Quarterfinals', 'Semifinals', 'Final']
+    losers: ['Quarterfinals', 'Semifinals', 'Final'],
+    fours: ['Semifinals', 'Final']
   };
+
+  // Your team (orange): in Draw & Captains, your doubles team or your 4s team.
+  function isMe(id) { return !!id && (id === state.myTeam || id === state.myFour); }
 
   // "W-QF-2" -> "Quarterfinal 2", "W-R1-4" -> "Round 1, Game 4", "L-F" -> "Final"
   function gameTitle(id) {
     var p = id.split('-');
-    var kind = p[0] === 'W' ? 'Winners ' : 'Losers ';
+    if (p[0] === 'C') return p[1] === 'F' ? '4s final' : '4s semifinal ' + p[2];
+    var kind = isCaptains() ? 'Doubles ' : p[0] === 'W' ? 'Winners ' : 'Losers ';
     if (p[1] === 'F') return kind + 'Final';
     if (p[1] === 'SF') return 'Semifinal ' + p[2];
     if (p[1] === 'QF') return 'Quarterfinal ' + p[2];
@@ -93,11 +104,15 @@
   }
 
   // "W-QF-2" -> "Quarterfinals". Used where only the round matters; spelled
-  // like the bracket's round titles.
+  // like the bracket's round titles. 4s games say so: "4s semifinals".
   function roundName(id) {
     var r = id.split('-')[1];
-    return { R1: 'Round 1', QF: 'Quarterfinals', SF: 'Semifinals', F: 'Final' }[r] || id;
+    var name = { R1: 'Round 1', QF: 'Quarterfinals', SF: 'Semifinals', F: 'Final' }[r] || id;
+    return id.charAt(0) === 'C' ? '4s ' + name.toLowerCase() : name;
   }
+
+  // Which bracket a game id belongs to.
+  function kindOf(id) { var c = id.charAt(0); return c === 'W' ? 'winners' : c === 'C' ? 'fours' : 'losers'; }
 
   function slotLabel(side) {
     return side.seed ? 'Seed ' + side.seed : 'Winner of ' + gameTitle(side.winnerOf);
@@ -140,13 +155,13 @@
       .then(function (rows) {
         var t = rows[0] || null;
         if (!t) {
-          return { tournament: null, teams: [], matches: [], manual: { pool: {}, cross: {} } };
+          return { tournament: null, teams: [], players: [], matches: [], manual: { pool: {}, cross: {} } };
         }
         var versioned = t.data_version !== undefined && t.data_version !== null;
         var same = versioned && state.tournament && state.tournament.id === t.id &&
           state.dataVersion === t.data_version && !state.error;
         if (same) {
-          return { tournament: t, matches: state.matches, manual: state.manual, teams: state.teams };
+          return { tournament: t, matches: state.matches, manual: state.manual, teams: state.teams, players: state.players };
         }
         var q = 'tournament_id=eq.' + t.id;
         var needTeams = versioned || !state.teams.length || state.polls % 12 === 0;
@@ -154,12 +169,15 @@
           api('/rest/v1/matches?' + q + '&select=*').then(function (rows) { return rows.map(pickCols); }),
           api('/rest/v1/manual_order?' + q + '&select=scope,team_id,order_no')
         ];
-        if (needTeams) jobs.push(api('/rest/v1/teams?' + q + '&select=id,name,players,pool,slot'));
+        var captains = t.format === 'captains';
+        jobs.push(needTeams ? api('/rest/v1/teams?' + q + '&select=' + (captains ? 'id,name,players,pool,slot,fours' : 'id,name,players,pool,slot')) : null);
+        // Players exist only in Draw & Captains tournaments.
+        jobs.push(captains ? api('/rest/v1/players?' + q + '&select=id,name,team_id,four_team_id,captain_pick,draft_pick&order=name.asc') : []);
         return Promise.all(jobs).then(function (r) {
           var manual = { pool: {}, cross: {} };
           r[1].forEach(function (x) { manual[x.scope][x.team_id] = x.order_no; });
           state.dataVersion = versioned ? t.data_version : null;
-          return { tournament: t, matches: r[0], manual: manual, teams: needTeams ? r[2] : state.teams };
+          return { tournament: t, matches: r[0], manual: manual, teams: needTeams ? r[2] : state.teams, players: r[3] || [] };
         });
       });
   }
@@ -179,11 +197,13 @@
       state.sig = sig;
       state.tournament = data.tournament;
       state.teams = data.teams;
+      state.players = data.players || [];
       state.matches = data.matches;
       state.manual = data.manual;
-      if (state.myTeam && !state.teams.some(function (t) { return t.id === state.myTeam; })) {
+      if (state.myTeam && !isCaptainsT() && !state.teams.some(function (t) { return t.id === state.myTeam; })) {
         state.myTeam = null;
       }
+      syncMe();
       maybeAskTeam();
       afterData(changed);
     }, function () {
@@ -385,11 +405,29 @@
       matches: matches,
       manual: state.manual,
       poolsFinalized: !!(state.tournament && state.tournament.pools_finalized),
-      format: state.tournament && state.tournament.format
+      format: state.tournament && state.tournament.format,
+      players: state.players
     });
   }
 
   function isSwiss() { return !!D && D.format === 'swiss'; }
+  function isCaptains() { return !!D && D.format === 'captains'; }
+  function isCaptainsT() { return !!state.tournament && state.tournament.format === 'captains'; }
+  // Draw & Captains, part 2 has begun: the tabs become Home, 4s, 2s, My team.
+  function draftStarted() { return isCaptains() && !!D.fours && D.fours.started; }
+  function playerById(id) { return state.players.filter(function (p) { return p.id === id; })[0] || null; }
+  // Pools tournaments put the top 3 of each pool in the winners bracket; in
+  // Draw & Captains everyone plays the one bracket, so there is no cut line.
+  function hasCut() { return !isCaptains(); }
+
+  // In Draw & Captains your teams follow from the player you picked.
+  function syncMe() {
+    if (!isCaptainsT()) { state.myFour = null; return; }
+    var me = state.myPlayer ? playerById(state.myPlayer) : null;
+    if (state.myPlayer && !me && state.players.length) { state.myPlayer = null; lsDel(KEYS.player); }
+    state.myTeam = me ? me.team_id : null;
+    state.myFour = me ? me.four_team_id : null;
+  }
 
   // A pool game, or a resolved bracket game, as one uniform shape for display.
   function gameView(m) {
@@ -427,7 +465,7 @@
   // numbers, once the standings are final. Before that they are
   // provisional, so no notes.
   function tieName(id) {
-    return '<span class="hub-tie-name' + (id === state.myTeam ? ' is-me' : '') + '">' + esc(teamName(id)) + '</span>';
+    return '<span class="hub-tie-name' + (isMe(id) ? ' is-me' : '') + '">' + esc(teamName(id)) + '</span>';
   }
   function listNames(ids) {
     var n = ids.map(tieName);
@@ -561,10 +599,11 @@
     var html = '<table class="hub-table"><thead><tr><th>#</th><th>Team</th><th class="num">W-L</th><th class="num">Diff</th></tr></thead><tbody>';
     st.rows.forEach(function (r, i) {
       var next = st.rows[i + 1];
-      var cls = (!started ? '' : r.rank <= 3 ? 'hub-adv-w' : 'hub-adv-l') + (r.teamId === state.myTeam ? ' is-mine' : '') +
-        (started && next && next.rank === 4 ? ' hub-pre-cut' : '');
+      var cut = started && hasCut();
+      var cls = (!cut ? '' : r.rank <= 3 ? 'hub-adv-w' : 'hub-adv-l') + (isMe(r.teamId) ? ' is-mine' : '') +
+        (cut && next && next.rank === 4 ? ' hub-pre-cut' : '');
       // The dashed line says what it means: top 3 to the winners bracket.
-      if (started && r.rank === 4) {
+      if (cut && r.rank === 4) {
         html += '<tr class="hub-cut-row"><td colspan="4">' + cutLabel(!st.complete) + '</td></tr>';
       }
       html += '<tr class="' + cls + '"><td>' + (started ? r.rank : '\u2013') + '</td><td class="hub-team">' + esc(teamName(r.teamId)) + '</td><td class="num">' + record(r) + '</td><td class="num">' +
@@ -577,17 +616,23 @@
   function banner() {
     var t = state.tournament;
     var label = { setup: 'Setting up', pool_play: isSwiss() ? 'Swiss rounds' : 'Pool play', playoffs: 'Playoffs', complete: 'Final results' }[t.status] || t.status;
+    if (draftStarted() && t.status === 'playoffs') label = D.fours.complete ? '4s' : '4s draft';
     if (t.locked) label = 'Final results';
     return '<div class="hub-banner">' + esc(t.name) + ' · ' + label + '</div>';
   }
 
   function champions() {
     var out = '';
-    [['winners', 'Winners bracket champion', 'is-w'], ['losers', 'Losers bracket champion', 'is-l']].forEach(function (k) {
+    var list = isCaptains()
+      ? [['fours', '4s champions', 'is-w', 'C-F'], ['winners', 'Doubles champions', 'is-w', 'W-F']]
+      : [['winners', 'Winners bracket champion', 'is-w', 'W-F'], ['losers', 'Losers bracket champion', 'is-l', 'L-F']];
+    list.forEach(function (k) {
       (D.bracketGames[k[0]] || []).forEach(function (g) {
-        if (g.id === (k[0] === 'winners' ? 'W-F' : 'L-F') && g.winner) {
+        if (g.id === k[3] && g.winner) {
+          var roster = k[0] === 'fours' ? fourRoster(g.winner) : '';
           out += '<div class="hub-champ ' + k[2] + '"><span class="hub-champ-label"><span class="fa fa-trophy" aria-hidden="true"></span>' +
-            k[1] + '</span><span class="hub-champ-name">' + esc(teamName(g.winner)) + '</span></div>';
+            k[1] + '</span><span class="hub-champ-name">' + esc(teamName(g.winner)) +
+            (roster ? ' <span class="hub-champ-roster">' + esc(roster) + '</span>' : '') + '</span></div>';
         }
       });
     });
@@ -604,7 +649,7 @@
       if (!hasScore(ms[i]) && (ms[i].team_a === teamId || ms[i].team_b === teamId)) return gameView(ms[i]);
     }
     var found = null;
-    ['winners', 'losers'].forEach(function (kind) {
+    ['winners', 'losers', 'fours'].forEach(function (kind) {
       (D.bracketGames[kind] || []).forEach(function (g) {
         if (!found && g.status === 'ready' && (g.teamA === teamId || g.teamB === teamId)) {
           found = gameView(D.bracketRow[g.id]);
@@ -631,8 +676,9 @@
   function bracketCode(id, withKind) {
     var p = id.split('-');
     var name = { R1: 'Round 1 game ' + p[2], QF: 'Quarterfinal ' + p[2], SF: 'Semifinal ' + p[2], F: 'Final' }[p[1]] || id;
+    if (p[0] === 'C') return '4s ' + name.charAt(0).toLowerCase() + name.slice(1);
     if (!withKind) return name;
-    return (p[0] === 'W' ? 'Winners ' : 'Losers ') + name.charAt(0).toLowerCase() + name.slice(1);
+    return (isCaptains() ? 'Doubles ' : p[0] === 'W' ? 'Winners ' : 'Losers ') + name.charAt(0).toLowerCase() + name.slice(1);
   }
 
   // Pool games: "Game 1 · Pool A · Court 3". Playoffs: the round and court.
@@ -694,6 +740,10 @@
   function noNextGameText(teamId) {
     var t = state.tournament;
     if (!t.pools_finalized) {
+      if (isCaptains()) {
+        return 'Your pool games are done. The bracket is set once ' +
+          (POOLS.every(function (p) { return D.standings[p].complete; }) ? 'the host finalizes the pools.' : 'both pools finish.');
+      }
       if (!isSwiss()) {
         var allDone = POOLS.every(function (p) { return D.standings[p].complete; });
         return 'Your pool games are done. The brackets are set once ' +
@@ -708,7 +758,7 @@
     }
     if (!D.seeds || !D.seeds.ready) return 'The brackets are set once the host settles a tie.';
     var waiting = false;
-    ['winners', 'losers'].forEach(function (kind) {
+    ['winners', 'losers', 'fours'].forEach(function (kind) {
       (D.bracketGames[kind] || []).forEach(function (g) {
         if (g.status === 'waiting' && (g.teamA === teamId || g.teamB === teamId)) waiting = true;
       });
@@ -721,14 +771,14 @@
   // losers quarterfinal: lost 16-21 to X." or "Winners bracket champions."
   function bracketOutcome(teamId) {
     var last = null;
-    ['winners', 'losers'].forEach(function (kind) {
+    ['winners', 'losers', 'fours'].forEach(function (kind) {
       (D.bracketGames[kind] || []).forEach(function (g) {
         if (g.winner && (g.teamA === teamId || g.teamB === teamId)) last = { g: g, kind: kind };
       });
     });
     if (!last) return '';
     var g = last.g;
-    var bracket = last.kind === 'winners' ? 'Winners bracket' : 'Losers bracket';
+    var bracket = last.kind === 'fours' ? '4s' : isCaptains() ? 'Doubles' : last.kind === 'winners' ? 'Winners bracket' : 'Losers bracket';
     if (g.winner === teamId) return bracket + ' champions.';
     var opp = g.teamA === teamId ? g.teamB : g.teamA;
     var mine = g.teamA === teamId ? g.scoreA : g.scoreB;
@@ -737,7 +787,8 @@
     var r = g.id.split('-')[1];
     if (r === 'F') return bracket + ' runners-up: lost the final' + score + ' to ' + teamName(opp) + '.';
     var round = { R1: 'first round', QF: 'quarterfinal', SF: 'semifinal' }[r] || 'bracket';
-    return 'Out in the ' + bracket.toLowerCase().replace(' bracket', '') + ' ' + round + ': lost' + score + ' to ' + teamName(opp) + '.';
+    var which = last.kind === 'fours' ? '4s' : bracket.toLowerCase().replace(' bracket', '');
+    return 'Out in the ' + which + ' ' + round + ': lost' + score + ' to ' + teamName(opp) + '.';
   }
 
   // On Home the event code box comes after your next game: the code is only
@@ -748,21 +799,50 @@
   }
 
   function nextGameCore() {
+    if (isCaptains()) {
+      if (!state.myPlayer) {
+        return state.view === 'home' && state.players.length
+          ? '<p class="hub-muted hub-pick-hint">Playing today? <button type="button" class="hub-link" data-act="tab" data-view="team">Pick your name in My team</button> to see your next game.</p>'
+          : '';
+      }
+      if (!state.myTeam) {
+        return '<div class="hub-panel hub-next"><h3>Your next game</h3><p>Partners haven\u2019t been drawn yet. Your games show here once they are.</p></div>';
+      }
+      if (draftStarted()) return fourNextGame();
+    }
     if (!state.myTeam) {
       // No teams yet: nothing to choose, so no prompt.
       return state.view === 'home' && state.teams.length
         ? '<p class="hub-muted hub-pick-hint">Playing today? <button type="button" class="hub-link" data-act="tab" data-view="team">Choose your team in My team</button> to see your next game.</p>'
         : '';
     }
-    var gv = nextGameFor(state.myTeam);
+    return nextGamePanel(state.myTeam);
+  }
+
+  // Draw & Captains once the draft has started: your 4s team's next game, or
+  // where the draft stands for you.
+  function fourNextGame() {
+    var f = D.fours;
+    if (!f.complete) {
+      var t = state.myFour && D.teamById[state.myFour];
+      return '<div class="hub-panel hub-next"><h3>Your next game</h3><p>' + (t
+        ? 'You\u2019re on <span class="is-me">' + esc(t.name) + '</span>. The 4s bracket starts once the draft is done.'
+        : 'The 4s draft is on. You haven\u2019t been picked yet.') + '</p></div>';
+    }
+    if (!state.myFour) return '';
+    return nextGamePanel(state.myFour);
+  }
+
+  function nextGamePanel(teamId) {
+    var gv = nextGameFor(teamId);
     if (!gv) {
       // Out of games: once the bracket run is over, say how it ended.
-      var done = state.tournament.pools_finalized && D.seeds && D.seeds.ready && bracketOutcome(state.myTeam);
+      var done = state.tournament.pools_finalized && D.seeds && D.seeds.ready && bracketOutcome(teamId);
       return '<div class="hub-panel hub-next"><h3>' + (done ? 'Your result' : 'Your next game') + '</h3>' +
-        '<p>' + esc(noNextGameText(state.myTeam)) + '</p></div>';
+        '<p>' + esc(noNextGameText(teamId)) + '</p></div>';
     }
     var html = '<div class="hub-panel hub-next"><h3>Your next game</h3>';
-    var opp = gv.teamA === state.myTeam ? gv.teamB : gv.teamA;
+    var opp = isMe(gv.teamA) ? gv.teamB : gv.teamA;
     var why = gv.teamA && gv.teamB ? entryBlock(gv) : 'Waiting on earlier games.';
     var q = queueLine(gv);
     var label = esc(q.label);
@@ -770,7 +850,7 @@
       label = label.replace('Pool ' + esc(gv.row.pool), viewLink(gv.row.pool, 'Pool ' + esc(gv.row.pool), 'Open Pool ' + gv.row.pool));
     } else if (gv.row.stage !== 'swiss') {
       var round = esc(roundName(gv.bracketId));
-      label = label.replace(round, viewLink('brackets', round, 'Open brackets'));
+      label = label.replace(round, gv.kind === 'fours' ? viewLink('fours', round, 'Open the 4s') : viewLink('brackets', round, 'Open brackets'));
     }
     html += '<div class="hub-next-row"><div><div class="hub-next-opp">vs ' + esc(teamName(opp)) + '</div>' +
       (q.text ? '<div class="hub-next-when">' + esc(q.text) + '</div>' : '') +
@@ -802,9 +882,10 @@
 
   // A first-time QR visitor (no team yet, not skipped for this tournament).
   function maybeAskTeam() {
-    if (!state.askTeam || !state.tournament || !state.teams.length) return;
+    var captains = isCaptainsT();
+    if (!state.askTeam || !state.tournament || !(captains ? state.players.length : state.teams.length)) return;
     state.askTeam = false;
-    if (state.myTeam || lsGet(KEYS.skip) === state.tournament.id || state.entry) return;
+    if ((captains ? state.myPlayer : state.myTeam) || lsGet(KEYS.skip) === state.tournament.id || state.entry) return;
     openPicker(true);
   }
 
@@ -833,8 +914,19 @@
     render();
   }
 
+  function choosePlayer(id) {
+    state.myPlayer = id;
+    lsSet(KEYS.player, id);
+    syncMe();
+    state.picker = null;
+    state.deferred = false;
+    renderModal();
+    render();
+  }
+
   function pickerHtml() {
     var p = state.picker;
+    if (isCaptains()) return playerPickerHtml(p);
     var html = '<div class="hub-modal-card hub-picker">' +
       '<button type="button" class="hub-modal-close" data-act="picker-close" aria-label="Close"><span class="fa fa-times" aria-hidden="true"></span></button>' +
       '<h3 id="hub-modal-title">Which team are you?</h3>' +
@@ -845,7 +937,7 @@
     if (isSwiss()) {
       html += '<div class="hub-picker-teams">';
       state.teams.slice().sort(function (a, b) { return a.name.localeCompare(b.name); }).forEach(function (t) {
-        html += '<button type="button" class="hub-picker-team' + (t.id === state.myTeam ? ' is-current" aria-current="true' : '') +
+        html += '<button type="button" class="hub-picker-team' + (isMe(t.id) ? ' is-current" aria-current="true' : '') +
           '" data-act="pick-team" data-id="' + esc(t.id) + '">' + esc(t.name) + '</button>';
       });
       return html + '</div></div>';
@@ -856,7 +948,7 @@
       if (!ts.length) return;
       html += '<div class="hub-picker-pool"><h4>Pool ' + pool + '</h4><div class="hub-picker-teams">';
       ts.forEach(function (t) {
-        html += '<button type="button" class="hub-picker-team' + (t.id === state.myTeam ? ' is-current" aria-current="true' : '') +
+        html += '<button type="button" class="hub-picker-team' + (isMe(t.id) ? ' is-current" aria-current="true' : '') +
           '" data-act="pick-team" data-id="' + esc(t.id) + '">' + esc(t.name) + '</button>';
       });
       html += '</div></div>';
@@ -864,11 +956,28 @@
     return html + '</div>';
   }
 
+  // Draw & Captains: you pick your own name, since teams are drawn on the day.
+  function playerPickerHtml(p) {
+    var html = '<div class="hub-modal-card hub-picker">' +
+      '<button type="button" class="hub-modal-close" data-act="picker-close" aria-label="Close"><span class="fa fa-times" aria-hidden="true"></span></button>' +
+      '<h3 id="hub-modal-title">Who are you?</h3>' +
+      '<p class="hub-muted hub-modal-sub">' + (p.firstVisit
+        ? 'Welcome! Pick your name: the hub follows your doubles team, then your 4s team after the draft. ' +
+          '<button type="button" class="hub-link hub-picker-skip" data-act="picker-close">Just watching? Skip this</button>'
+        : 'Pick your name. The hub follows your doubles team, then your 4s team after the draft.') + '</p>' +
+      '<div class="hub-picker-teams hub-picker-players">';
+    state.players.forEach(function (pl) {
+      html += '<button type="button" class="hub-picker-team' + (pl.id === state.myPlayer ? ' is-current" aria-current="true' : '') +
+        '" data-act="pick-player" data-id="' + esc(pl.id) + '">' + esc(pl.name) + '</button>';
+    });
+    return html + '</div></div>';
+  }
+
   // "Jim & Pam vs Jack & Rose" for a Now / Next line. Only your own team's
   // name is orange, never the opponent's.
   function courtTeams(m) {
     var name = function (id) {
-      return '<span class="hub-court-name' + (state.myTeam && id === state.myTeam ? ' is-me' : '') + '">' + esc(teamName(id)) + '</span>';
+      return '<span class="hub-court-name' + (state.myTeam && isMe(id) ? ' is-me' : '') + '">' + esc(teamName(id)) + '</span>';
     };
     return name(m.team_a) + ' <span class="hub-muted">vs</span> ' + name(m.team_b);
   }
@@ -879,9 +988,15 @@
   // Once the brackets are set, Home leads with the bracket games instead.
   function renderHome() {
     if (isSwiss()) return renderSwissHome();
+    if (draftStarted()) return renderFoursHome();
     if (state.tournament.pools_finalized && D.seeds && D.seeds.ready) return renderPlayoffsHome();
     var html = champions() + nextGameCard();
     // Before the host adds teams: one line instead of four empty pools.
+    if (isCaptains() && !D.byPool.A.length) {
+      return html + '<p class="hub-muted hub-setup-line">' + (state.players.length
+        ? state.players.length + ' players are in. Partners are drawn at random once all 16 are, then the pools show here.'
+        : 'The host is still adding players. Partners and pools will show here once they\'re drawn.') + '</p>';
+    }
     if (!state.teams.length) {
       return html + '<p class="hub-muted hub-setup-line">The host is still setting up the pools. Teams and games will show here once they\'re in.</p>';
     }
@@ -949,18 +1064,18 @@
     });
     for (var i = 0; i < depth; i++) {
       // A pool with no scores yet has no places: no record, no cut line.
-      var cut = i === 2 ? ' class="hub-pre-cut"' : '';
+      var cut = i === 2 && hasCut() ? ' class="hub-pre-cut"' : '';
       html += '<tr><th scope="row"' + (anyStarted ? cut : '') + '>' + (anyStarted ? i + 1 : '\u2013') + '</th>';
       POOLS.forEach(function (p) {
         var r = (started[p] ? D.standings[p].rows : byName[p])[i];
         var c = started[p] ? cut : '';
         if (!r) { html += '<td' + c + '></td>'; return; }
-        var me = state.myTeam && r.teamId === state.myTeam;
-        html += '<td' + c + '><span class="hub-ap-team' + (me ? ' is-me' : '') + (anyStarted && !started[p] ? ' is-unranked' : '') + '">' + stackedName(r.teamId) + '</span>' +
+        var me = state.myTeam && isMe(r.teamId);
+        html += '<td' + c + '><span class="hub-ap-team' + (me ? ' is-me' : '') + (anyStarted && !started[p] ? ' is-unranked' : '') + '">' + (POOLS.length > 2 ? stackedName(r.teamId) : esc(teamName(r.teamId))) + '</span>' +
           (started[p] ? '<span class="hub-ap-rec">' + record(r) + ' · ' + signed(r.diff) + '</span>' : '') + '</td>';
       });
       html += '</tr>';
-      if (i === 2) html += apCutRow([anyStarted].concat(POOLS.map(function (p) { return started[p]; })));
+      if (i === 2 && hasCut()) html += apCutRow([anyStarted].concat(POOLS.map(function (p) { return started[p]; })));
     }
     return html + '</tbody></table>' + (anyStarted ? howTies() : '');
   }
@@ -972,9 +1087,9 @@
     var gv = row && gameView(row);
     if (!gv) return '';
     var can = !entryBlock(gv);
-    var mine = !!state.myTeam && (g.teamA === state.myTeam || g.teamB === state.myTeam);
+    var mine = !!state.myTeam && (isMe(g.teamA) || isMe(g.teamB));
     var side = function (id) {
-      return '<span class="hub-sl-team' + (state.myTeam && id === state.myTeam ? ' is-me' : '') + '">' + esc(teamName(id)) + '</span>';
+      return '<span class="hub-sl-team' + (state.myTeam && isMe(id) ? ' is-me' : '') + '">' + esc(teamName(id)) + '</span>';
     };
     var mid = can ? '<span class="hub-sl-score' + (mine ? ' is-mine' : '') + '">Score</span>' : '<span class="hub-sl-vs">vs</span>';
     var label = 'Enter score: ' + gameTitle(g.id) + ', ' + teamName(g.teamA) + ' vs ' + teamName(g.teamB);
@@ -987,8 +1102,24 @@
 
   function renderPlayoffsHome() {
     var html = bracketHomeTop();
-    // Each pool on one line: its top three, linking to the full table.
-    html += '<h4 class="hub-other-label">Pool results</h4><div class="hub-pool-lines">';
+    html += draftNextLine();
+    return html + poolResultLines(isCaptains() ? 'Doubles pool results' : 'Pool results');
+  }
+
+  // Draw & Captains, after the doubles final and before the draft: who
+  // the captains are and that the 4s draft comes next.
+  function draftNextLine() {
+    if (!isCaptains() || draftStarted() || !D.fours || !D.fours.finalists) return '';
+    var fin = (D.bracketGames.winners || []).filter(function (g) { return g.id === 'W-F' && g.winner; })[0];
+    if (!fin) return '';
+    var names = D.fours.finalists.map(function (p) { return p.id === state.myPlayer ? '<span class="hub-me-text">' + esc(p.name) + '</span>' : esc(p.name); });
+    return '<p class="hub-setup-line">Next: the 4s draft. The captains are ' +
+      names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] + '.</p>';
+  }
+
+  // Each pool on one line: its top three, linking to the full table.
+  function poolResultLines(head) {
+    var html = '<h4 class="hub-other-label">' + head + '</h4><div class="hub-pool-lines">';
     POOLS.forEach(function (p) {
       var st = D.standings[p];
       html += resultLine(p, 'Pool ' + p + (st.complete ? ' · final' : ''), st.rows.slice(0, 3));
@@ -996,10 +1127,38 @@
     return html + '</div>';
   }
 
+  // Draw & Captains, part 2: the draft while it runs, then the 4s games;
+  // the doubles results stay one tap away.
+  function renderFoursHome() {
+    var f = D.fours;
+    var html;
+    if (!f.complete) {
+      html = champions() + nextGameCard() + draftClock() +
+        '<div class="hub-panel hub-to-brackets"><button type="button" class="hub-btn" data-act="tab" data-view="fours">See the draft</button></div>';
+    } else {
+      html = bracketHomeTop();
+    }
+    var fin = (D.bracketGames.winners || []).filter(function (g) { return g.id === 'W-F'; })[0];
+    html += '<h4 class="hub-other-label">Doubles</h4><div class="hub-pool-lines">';
+    if (fin && fin.winner) {
+      var loser = fin.winner === fin.teamA ? fin.teamB : fin.teamA;
+      html += '<button type="button" class="hub-pool-line" data-act="tab" data-view="brackets">' +
+        '<span class="hub-pool-line-head"><span>Final</span><span class="hub-pool-line-go">Bracket</span></span>' +
+        '<span class="hub-pool-line-top"><span class="hub-pool-line-team is-first' + (isMe(fin.winner) ? ' is-me' : '') + '">' + esc(teamName(fin.winner)) + '</span>' +
+        ' <span class="hub-muted">beat</span> <span class="hub-pool-line-team' + (isMe(loser) ? ' is-me' : '') + '">' + esc(teamName(loser)) + '</span> ' +
+        '<span class="hub-muted">' + Math.max(fin.scoreA, fin.scoreB) + '\u2013' + Math.min(fin.scoreA, fin.scoreB) + '</span></span></button>';
+    }
+    POOLS.forEach(function (p) {
+      var st = D.standings[p];
+      html += resultLine(p, 'Pool ' + p + ' · final', st.rows.slice(0, 3));
+    });
+    return html + '</div>';
+  }
+
   // One results line: a heading, the top three, and a link to the table.
   function resultLine(view, head, rows) {
     var top = rows.map(function (r) {
-      var me = state.myTeam && r.teamId === state.myTeam;
+      var me = state.myTeam && isMe(r.teamId);
       return '<span class="hub-pool-line-team' + (r.rank === 1 ? ' is-first' : '') + (me ? ' is-me' : '') + '">' + r.rank + ' ' + esc(teamName(r.teamId)) + '</span>';
     }).join(' <span class="hub-muted">·</span> ');
     return '<button type="button" class="hub-pool-line" data-act="tab" data-view="' + view + '">' +
@@ -1012,7 +1171,7 @@
   function bracketHomeTop() {
     var html = champions() + nextGameCard();
     var byId = {};
-    ['winners', 'losers'].forEach(function (kind) {
+    ['winners', 'losers', 'fours'].forEach(function (kind) {
       (D.bracketGames[kind] || []).forEach(function (g) { byId[g.id] = g; });
     });
     var courts = (D.playoffs ? D.playoffs.courts : []).filter(function (c) { return c.queue.length; });
@@ -1024,11 +1183,14 @@
       courts.forEach(function (c) {
         var kinds = c.queue.map(function (id) { return id.charAt(0); });
         var mixed = kinds.some(function (k) { return k !== kinds[0]; });
-        html += '<div class="hub-sub-label">Court ' + c.court + (mixed ? '' : kinds[0] === 'W' ? ' · Winners bracket' : ' · Losers bracket') + '</div>';
+        var kindName = kinds[0] === 'C' ? ' · 4s' : isCaptains() ? ' · Doubles bracket' : kinds[0] === 'W' ? ' · Winners bracket' : ' · Losers bracket';
+        html += '<div class="hub-sub-label">Court ' + c.court + (mixed ? '' : kindName) + '</div>';
         c.queue.forEach(function (id, i) { html += bracketLine(byId[id], i === 0 ? 'Now' : i === 1 ? 'Next' : '', mixed); });
       });
     }
-    return html + '<div class="hub-panel hub-to-brackets"><button type="button" class="hub-btn" data-act="tab" data-view="brackets">Full brackets</button></div>';
+    if (draftStarted()) return html + '<div class="hub-panel hub-to-brackets"><button type="button" class="hub-btn" data-act="tab" data-view="fours">4s teams and bracket</button></div>';
+    return html + '<div class="hub-panel hub-to-brackets"><button type="button" class="hub-btn" data-act="tab" data-view="brackets">' +
+      (isCaptains() ? 'Full bracket' : 'Full brackets') + '</button></div>';
   }
 
   // One game as a compact card: number, both teams with scores, one action.
@@ -1037,7 +1199,7 @@
     if (!gv) return '';
     var winA = gv.scoreA !== null && gv.scoreA > gv.scoreB;
     var winB = gv.scoreB !== null && gv.scoreB > gv.scoreA;
-    var mine = state.myTeam && (gv.teamA === state.myTeam || gv.teamB === state.myTeam);
+    var mine = state.myTeam && (isMe(gv.teamA) || isMe(gv.teamB));
     var nameA = gv.teamA ? esc(teamName(gv.teamA)) : '<span class="hub-slot">' + esc(gv.labelA) + '</span>';
     var nameB = gv.teamB ? esc(teamName(gv.teamB)) : '<span class="hub-slot">' + esc(gv.labelB) + '</span>';
     var scored = gv.scoreA !== null;
@@ -1059,8 +1221,8 @@
     return '<div class="hub-game' + (mine ? ' is-mine' : '') + (scored ? ' is-final' : '') + (!why ? ' is-open' : '') + '" data-mid="' + esc(m.id) + '">' +
       '<div class="hub-game-no">' + esc(no) + '</div>' +
       '<div class="hub-game-teams">' +
-        '<div class="' + (winA ? 'is-win' : '') + '"><span class="hub-name' + (gv.teamA && gv.teamA === state.myTeam ? ' is-me' : '') + '">' + nameA + '</span><span class="hub-score">' + (scored ? gv.scoreA : '') + '</span></div>' +
-        '<div class="' + (winB ? 'is-win' : '') + '"><span class="hub-name' + (gv.teamB && gv.teamB === state.myTeam ? ' is-me' : '') + '">' + nameB + '</span><span class="hub-score">' + (scored ? gv.scoreB : '') + '</span></div>' +
+        '<div class="' + (winA ? 'is-win' : '') + '"><span class="hub-name' + (gv.teamA && isMe(gv.teamA) ? ' is-me' : '') + '">' + nameA + '</span><span class="hub-score">' + (scored ? gv.scoreA : '') + '</span></div>' +
+        '<div class="' + (winB ? 'is-win' : '') + '"><span class="hub-name' + (gv.teamB && isMe(gv.teamB) ? ' is-me' : '') + '">' + nameB + '</span><span class="hub-score">' + (scored ? gv.scoreB : '') + '</span></div>' +
         (tags ? '<div class="hub-game-tags">' + tags + '</div>' : '') +
       '</div><div class="hub-game-act">' + act + '</div></div>';
   }
@@ -1074,9 +1236,9 @@
     var winA = scored && m.score_a > m.score_b;
     var winB = scored && m.score_b > m.score_a;
     var can = !why;
-    var mine = !!state.myTeam && (m.team_a === state.myTeam || m.team_b === state.myTeam);
+    var mine = !!state.myTeam && (isMe(m.team_a) || isMe(m.team_b));
     var side = function (id, win) {
-      var cls = 'hub-sl-team' + (scored ? (win ? ' is-win' : ' is-lose') : '') + (state.myTeam && id === state.myTeam ? ' is-me' : '');
+      var cls = 'hub-sl-team' + (scored ? (win ? ' is-win' : ' is-lose') : '') + (state.myTeam && isMe(id) ? ' is-me' : '');
       return '<span class="' + cls + '">' + esc(teamName(id)) + '</span>';
     };
     var mid;
@@ -1116,7 +1278,7 @@
 
   function renderPool(p) {
     var ms = D.poolMatches[p];
-    var html = poolHeading(p) + standingsTable(p, true);
+    var html = doublesNav() + poolHeading(p) + standingsTable(p, true);
     var st = D.standings[p];
     if (st.needsManual) {
       html += '<div class="hub-notice"><span>This pool has a tie the rules cannot break. The host will decide.</span></div>';
@@ -1181,7 +1343,7 @@
       var id = r.teamId;
       var ms = done.filter(function (m) { return m.team_a === id || m.team_b === id; })
         .sort(function (a, b) { return a.game_number - b.game_number; });
-      var me = state.myTeam && id === state.myTeam;
+      var me = state.myTeam && isMe(id);
       html += '<div class="hub-tb-team"><div class="hub-tb-name' + (me ? ' is-me' : '') + '">' + esc(teamName(id)) +
         '<span class="hub-tb-rec">' + record(r) + '</span></div><div class="hub-tb-games">';
       if (!ms.length) html += '<div class="hub-tb-game is-none">No games played yet.</div>';
@@ -1191,7 +1353,7 @@
         var theirs = flip ? m.score_a : m.score_b;
         var opp = flip ? m.team_a : m.team_b;
         var won = mine > theirs;
-        var oppCls = 'hub-tb-opp' + (won ? ' is-lose' : ' is-win') + (state.myTeam && opp === state.myTeam ? ' is-me' : '');
+        var oppCls = 'hub-tb-opp' + (won ? ' is-lose' : ' is-win') + (state.myTeam && isMe(opp) ? ' is-me' : '');
         var tags = (m.pending ? ' <span class="hub-tag is-warn">Waiting to send</span>' : '') + (m.edit_count > 0 ? ' <span class="hub-tag">Score changed</span>' : '');
         var attrs = why ? '' : ' data-act="open" data-id="' + esc(m.id) + '" role="button" tabindex="0" aria-label="' +
           esc('Edit score: Game ' + m.game_number + ', ' + teamName(m.team_a) + ' vs ' + teamName(m.team_b)) + '"';
@@ -1250,7 +1412,7 @@
         '<div class="hub-tree-team"><span class="hub-name"><span class="hub-slot">TBD</span></span></div></div>';
     }
     var scored = hasScore(m);
-    var mine = state.myTeam && (m.team_a === state.myTeam || m.team_b === state.myTeam);
+    var mine = state.myTeam && (isMe(m.team_a) || isMe(m.team_b));
     var can = !entryBlock(gameView(m));
     var mark = '';
     if (can) mark = scored ? '<span class="hub-tree-mark fa fa-pen" aria-hidden="true"></span>' : '<span class="hub-tree-mark is-score">Score</span>';
@@ -1258,7 +1420,7 @@
       ? ' data-act="open" data-id="' + esc(m.id) + '" role="button" tabindex="0" aria-label="' + (scored ? 'Edit score: ' : 'Enter score: ') + 'Game ' + m.game_number + '"'
       : '';
     var side = function (team, score, won) {
-      return '<div class="hub-tree-team' + (won ? ' is-win' : '') + (team === state.myTeam ? ' is-me' : '') + '"><span class="hub-name">' + esc(teamName(team)) + '</span>' +
+      return '<div class="hub-tree-team' + (won ? ' is-win' : '') + (isMe(team) ? ' is-me' : '') + '"><span class="hub-name">' + esc(teamName(team)) + '</span>' +
         '<span class="hub-score">' + (scored ? score : '') + '</span></div>';
     };
     return '<div class="hub-tree-card' + (mine ? ' is-mine' : '') + (can ? ' is-open' : '') + (m.pending ? ' is-pending' : '') + '" data-mid="' + esc(m.id) + '"' + attrs + '>' +
@@ -1305,7 +1467,7 @@
             '<div class="hub-sw-title">' + (q ? 'Qualified' : 'Eliminated') + ' <span>' + rec + '</span></div><div class="hub-sw-teams">';
           for (var i = 0; i < size; i++) {
             var t = teams[i];
-            html += '<div class="hub-sw-team' + (t && t.teamId === state.myTeam ? ' is-me' : '') + '">' +
+            html += '<div class="hub-sw-team' + (t && isMe(t.teamId) ? ' is-me' : '') + '">' +
               (t ? esc(teamName(t.teamId)) : '<span class="hub-slot">&nbsp;</span>') + '</div>';
           }
           html += '</div></div>';
@@ -1399,7 +1561,7 @@
         (buch ? '<span class="hub-sg-c"><abbr title="Buchholz Diff: the wins minus losses of every team you have played, added up">Buch.</abbr></span>' : '') +
         '<span class="hub-sg-c is-diff">Diff</span></span></h4><ol class="hub-sg-list">';
       g.rows.forEach(function (r) {
-        var me = state.myTeam && r.teamId === state.myTeam;
+        var me = state.myTeam && isMe(r.teamId);
         html += '<li class="hub-sg-row"><span class="hub-sg-rank">' + r.rank + '</span>' +
           '<span class="hub-sg-team' + (me ? ' is-me' : '') + '">' + esc(teamName(r.teamId)) + '</span>' +
           '<span class="hub-sg-nums">' + (buch ? '<span class="hub-sg-c">' + signed(r.buchholz) + '</span>' : '') + '<span class="hub-sg-c is-diff">' + signed(r.diff) + '</span></span></li>';
@@ -1429,7 +1591,7 @@
     // On now: the first unscored game on each court. Every line is a game in
     // progress, so they all get the "now" look (is-all-now).
     var line = function (label, m) {
-      var mine = state.myTeam && (m.team_a === state.myTeam || m.team_b === state.myTeam);
+      var mine = state.myTeam && (isMe(m.team_a) || isMe(m.team_b));
       return '<div class="hub-court-row' + (mine ? ' is-mine' : '') + '"><span class="hub-court-label">' + label + '</span>' +
         '<span class="hub-court-no">#' + m.game_number + '</span>' +
         '<span class="hub-court-teams">' + courtTeams(m) + '</span></div>';
@@ -1485,7 +1647,11 @@
 
   function renderBrackets() {
     var t = state.tournament;
-    var html = '';
+    var html = doublesNav();
+    if (!t.pools_finalized && isCaptains()) {
+      return html + '<div class="hub-panel"><p>The bracket is set once pool play is finished and the host finalizes the pools. ' +
+        'All 8 teams play one bracket: A1 v B4, B2 v A3, B1 v A4, A2 v B3. The 4 players in the final become the 4s captains.</p></div>';
+    }
     if (!t.pools_finalized) {
       html += '<div class="hub-panel"><p>' + (isSwiss()
         ? 'The brackets are set once the Swiss rounds are finished and the host finalizes them. ' +
@@ -1499,11 +1665,94 @@
       html += '<div class="hub-panel"><p>Waiting for the host to settle a tie before the brackets can be set.</p></div>';
       return html;
     }
+    if (isCaptains()) return html + (draftStarted() ? '' : champions()) + bracketTree('winners');
     html += champions();
     ['winners', 'losers'].forEach(function (kind) {
       html += bracketTree(kind);
     });
     return html;
+  }
+
+  // Draw & Captains once the draft has started: the 2s tab holds the
+  // doubles bracket and both pools, with this row to move between them.
+  function doublesNav() {
+    if (!draftStarted()) return '';
+    var items = [['brackets', 'Bracket']].concat(POOLS.map(function (p) { return [p, 'Pool ' + p]; }));
+    var html = '<div class="hub-dnav" role="group" aria-label="Doubles">';
+    items.forEach(function (it) {
+      var on = state.view === it[0];
+      html += '<button type="button" class="hub-dnav-item' + (on ? ' is-active' : '') + '" data-act="tab" data-view="' + it[0] + '"' +
+        (on ? ' aria-current="page"' : '') + '>' + it[1] + '</button>';
+    });
+    return html + '</div>';
+  }
+
+  // ---------------------------------------------------------------- 4s
+  //
+  // Draw & Captains, part 2. The captains pick in a snake order the host
+  // records on the host page; the board fills in live. Then the 4s bracket.
+
+  function fourRoster(teamId) {
+    var t = D.fours && D.fours.teams.filter(function (x) { return x.id === teamId; })[0];
+    return t ? t.players.map(function (p) { return p.name; }).join(', ') : '';
+  }
+
+  function playerName(p) {
+    return '<span class="hub-dp' + (p.id === state.myPlayer ? ' is-me' : '') + '">' + esc(p.name) + '</span>';
+  }
+
+  // Who is on the clock, and who picks after.
+  function draftClock() {
+    var f = D.fours;
+    if (!f.onClock) return '';
+    return '<div class="hub-panel hub-next hub-clock"><h3>On the clock · pick ' + f.nextPick + ' of 12</h3>' +
+      '<div class="hub-next-opp">' + esc(f.onClock.name) + '</div>' +
+      (f.after.length ? '<div class="hub-muted hub-next-label">Then ' + f.after.map(function (c) { return esc(c.name); }).join(', then ') + '</div>' : '') +
+      '</div>';
+  }
+
+  // One column per captain (in pick order), their picks below.
+  function draftBoard() {
+    var f = D.fours;
+    var html = '<div class="hub-board">';
+    f.teams.forEach(function (t) {
+      var mine = isMe(t.id);
+      html += '<div class="hub-board-col"><div class="hub-board-hd"><span class="hub-board-cap' + (mine ? ' is-me' : '') + '">' + esc(t.captain.name) + '</span>' +
+        '<span class="hub-board-pick">pick ' + t.pick + '</span></div>';
+      for (var i = 1; i < 4; i++) {
+        var p = t.players[i];
+        var next = !p && f.onClock && f.onClock.captain_pick === t.pick && i === t.players.length;
+        html += '<div class="hub-board-c' + (next ? ' is-next' : '') + '">' +
+          (p ? '<span class="hub-board-n">' + p.draft_pick + '</span>' + playerName(p) : next ? '<span class="hub-board-n">' + f.nextPick + '</span>next' : '') + '</div>';
+      }
+      html += '</div>';
+    });
+    return html + '</div>';
+  }
+
+  function renderFours() {
+    var f = D.fours;
+    if (!f || !f.started) {
+      return '<div class="hub-panel"><p>The 4s draft starts after the doubles final. The 4 players in the final become captains and pick the other 12 in a snake draft.</p></div>';
+    }
+    var html = champions();
+    if (!f.complete) {
+      html += draftClock();
+      html += '<h3 class="hub-h3-count">Draft <span>' + f.picks.length + ' of 12 picked</span></h3>' + draftBoard();
+      html += '<h3 class="hub-h3-count">Still available <span>' + f.available.length + '</span></h3><div class="hub-avail">';
+      f.available.forEach(function (p) { html += '<div class="hub-avail-p">' + playerName(p) + '</div>'; });
+      html += '</div><p class="hub-muted hub-sl-foot">Snake order: 1-2-3-4, then 4-3-2-1, then 1-2-3-4.</p>';
+      return html;
+    }
+    if (D.bracketGames.fours) {
+      html += bracketTree('fours') + '<p class="hub-legend">Semifinal 1: the teams of the two doubles champions. Semifinal 2: the teams of the two runners-up.</p>';
+    }
+    html += '<h3>Teams</h3><div class="hub-fteams">';
+    f.teams.forEach(function (t) {
+      html += '<div class="hub-fteam"><div class="hub-fteam-name' + (isMe(t.id) ? ' is-me' : '') + '">' + esc(teamName(t.id)) + '</div>' +
+        '<div class="hub-fteam-players">' + t.players.map(playerName).join('<span class="hub-muted"> · </span>') + '</div></div>';
+    });
+    return html + '</div>';
   }
 
   // ------------------------------------------------------------ bracket tree
@@ -1558,7 +1807,7 @@
     else if (side.seed) name = '<span class="hub-slot">Seed ' + side.seed + '</span>';
     else if (side.winnerOf) name = '<span class="hub-slot">Winner of ' + esc(gameShort(side.winnerOf)) + '</span>';
     else name = '<span class="hub-slot">TBD</span>';
-    return '<div class="hub-tree-team' + (won ? ' is-win' : '') + (team && team === state.myTeam ? ' is-me' : '') + '"><span class="hub-name">' + name + '</span>' +
+    return '<div class="hub-tree-team' + (won ? ' is-win' : '') + (team && isMe(team) ? ' is-me' : '') + '"><span class="hub-name">' + name + '</span>' +
       '<span class="hub-score">' + (score === null || score === undefined ? '' : score) + '</span></div>';
   }
 
@@ -1571,14 +1820,14 @@
 
   function treeCard(tplGame) {
     var g = null;
-    (D.bracketGames[tplGame.id.charAt(0) === 'W' ? 'winners' : 'losers'] || []).forEach(function (x) { if (x.id === tplGame.id) g = x; });
+    (D.bracketGames[kindOf(tplGame.id)] || []).forEach(function (x) { if (x.id === tplGame.id) g = x; });
     var row = D.bracketRow[tplGame.id];
     if (!g) return '<div class="hub-tree-card"></div>';
     if (!g.teamA && !g.teamB && tplGame.a.winnerOf && tplGame.b.winnerOf) {
       return futureCard(gameShort(g.id), 'Winners of ' + gameShort(tplGame.a.winnerOf) + ' and ' + gameShort(tplGame.b.winnerOf));
     }
     var scored = g.scoreA !== null && g.scoreA !== undefined;
-    var mine = state.myTeam && (g.teamA === state.myTeam || g.teamB === state.myTeam);
+    var mine = state.myTeam && (isMe(g.teamA) || isMe(g.teamB));
     var gv = row && gameView(row);
     var can = gv && g.teamA && g.teamB && !entryBlock(gv);
     var mark = '';
@@ -1596,14 +1845,14 @@
   }
 
   function bracketTree(kind) {
-    var w = kind === 'winners';
+    var w = kind !== 'losers';
     var cols = treeColumns(kind);
     var titles = ROUND_TITLES[kind].slice(-cols.length);
     var start = bracketStart(kind, cols);
     var last = Math.max(0, cols.length - 2);
     var step = state.anim.step && state.anim.step.kind === kind ? (state.anim.step.dir > 0 ? ' is-step-next' : ' is-step-prev') : '';
     var html = '<section class="hub-bracket ' + (w ? 'is-w' : 'is-l') + step + '"><h3 class="hub-bracket-title">' +
-      (w ? 'Winners bracket' : 'Losers bracket') + '</h3>';
+      (kind === 'fours' ? '4s bracket' : isCaptains() ? 'Doubles bracket' : w ? 'Winners bracket' : 'Losers bracket') + '</h3>';
     // Phone-only stepper
     html += '<div class="hub-tree-nav">' +
       '<button type="button" class="hub-tree-step" data-act="bracket-step" data-kind="' + kind + '" data-dir="-1"' + (start <= 0 ? ' disabled' : '') + ' aria-label="Earlier rounds">‹</button>' +
@@ -1633,10 +1882,10 @@
   // line under the bracket says who's in it, or who won.
   function finalLine(tplGame) {
     var g = null;
-    (D.bracketGames[tplGame.id.charAt(0) === 'W' ? 'winners' : 'losers'] || []).forEach(function (x) { if (x.id === tplGame.id) g = x; });
+    (D.bracketGames[kindOf(tplGame.id)] || []).forEach(function (x) { if (x.id === tplGame.id) g = x; });
     if (!g) return '';
     var name = function (team, side) {
-      if (team) return '<span class="hub-name' + (team === state.myTeam ? ' is-me' : '') + '">' + esc(teamName(team)) + '</span>';
+      if (team) return '<span class="hub-name' + (isMe(team) ? ' is-me' : '') + '">' + esc(teamName(team)) + '</span>';
       return side.winnerOf ? 'winner of ' + esc(gameShort(side.winnerOf)) : 'TBD';
     };
     var text;
@@ -1658,6 +1907,7 @@
   }
 
   function renderTeam() {
+    if (isCaptains()) return renderMeCaptains();
     var html = '';
     var team = state.myTeam && D.teamById[state.myTeam];
     if (!team) {
@@ -1707,6 +1957,57 @@
       });
     });
     return html + (any ? '</div>' : '');
+  }
+
+  // Draw & Captains: My team follows you (a player): your 4s team once
+  // drafted, then your doubles team, its pool games and bracket games.
+  function renderMeCaptains() {
+    var me = state.myPlayer && playerById(state.myPlayer);
+    if (!me) {
+      return '<div class="hub-panel"><h3>My team</h3><p class="hub-muted">Pick your name to see your next game and all your results in one place.</p>' +
+        '<button type="button" class="hub-btn hub-btn-score" data-act="picker-open">Pick your name</button></div>';
+    }
+    var team = me.team_id && D.teamById[me.team_id];
+    var four = me.four_team_id && D.teamById[me.four_team_id];
+    var row = null;
+    if (team) (D.standings[team.pool] ? D.standings[team.pool].rows : []).forEach(function (r) { if (r.teamId === team.id) row = r; });
+    var partner = team ? state.players.filter(function (p) { return p.team_id === team.id && p.id !== me.id; })[0] : null;
+    var html = '<div class="hub-panel hub-me"><div class="hub-me-label">My team</div>' +
+      '<h2 class="hub-me-name">' + esc(me.name) + '</h2>' +
+      (partner || four ? '<p class="hub-me-four">' +
+        (partner ? '<span class="hub-muted">Partner</span> ' + esc(partner.name) : '') +
+        (partner && four ? '<span class="hub-muted"> \u00b7 </span>' : '') +
+        (four ? '<span class="hub-muted">4s</span> ' + viewLink('fours', esc(four.name), four.name + ': open the 4s') : '') + '</p>' : '') +
+      (!team ? '' : '<dl class="hub-me-stats">' +
+        '<div><dt>Pool</dt><dd>' + viewLink(team.pool, esc(team.pool), 'Pool ' + team.pool + ': open the pool') + '</dd></div>' +
+        (row ? '<div><dt>Place</dt><dd>' + viewLink(team.pool, '#' + row.rank, 'Place ' + row.rank + ': open Pool ' + team.pool) + '</dd></div>' +
+          '<div><dt>Record</dt><dd>' + record(row) + '</dd></div><div><dt>Diff</dt><dd>' + signed(row.diff) + '</dd></div>' : '') +
+      '</dl>') +
+      '<p class="hub-change-team">Not you? <button type="button" class="hub-link" data-act="picker-open">Change</button></p></div>';
+    html += nextGameCard();
+    if (four && D.fours) {
+      html += '<h3>' + headLink('fours', esc(four.name), 'Open the 4s') + '</h3><p class="hub-fteam-players">' +
+        (D.fours.teams.filter(function (t) { return t.id === four.id; })[0] || { players: [] }).players.map(playerName).join('<span class="hub-muted"> · </span>') + '</p>';
+      var fg = (D.bracketGames.fours || []).filter(function (g) { return (g.teamA === four.id || g.teamB === four.id) && D.bracketRow[g.id]; });
+      if (fg.length) {
+        html += '<div class="hub-games">';
+        fg.forEach(function (g) { html += gameRow(D.bracketRow[g.id], gameShort(g.id)); });
+        html += '</div>';
+      }
+    }
+    if (!team) return html;
+    html += '<h3>' + headLink(team.pool, 'Doubles: ' + esc(team.name), 'Open Pool ' + team.pool) + '</h3><div class="hub-games">';
+    (D.poolMatches[team.pool] || []).forEach(function (m) {
+      if (m.team_a === team.id || m.team_b === team.id) html += gameRow(m);
+    });
+    html += '</div>';
+    var bg = (D.bracketGames.winners || []).filter(function (g) { return (g.teamA === team.id || g.teamB === team.id) && D.bracketRow[g.id]; });
+    if (bg.length) {
+      html += '<h3>' + headLink('brackets', 'Doubles bracket', 'Open the doubles bracket') + '</h3><div class="hub-games">';
+      bg.forEach(function (g) { html += gameRow(D.bracketRow[g.id], gameShort(g.id)); });
+      html += '</div>';
+    }
+    return html;
   }
 
   // ------------------------------------------------------- score pop-up
@@ -1812,7 +2113,7 @@
     var label = gv.row.stage === 'pool' || gv.row.stage === 'swiss' ? nextGameLabel(gv) : gameTitle(gv.bracketId);
     // Your team's name is orange, and the pop-up's accents follow: orange on
     // your game, blue (the app's colour) on anyone else's.
-    var meA = !!state.myTeam && gv.teamA === state.myTeam, meB = !!state.myTeam && gv.teamB === state.myTeam;
+    var meA = !!state.myTeam && isMe(gv.teamA), meB = !!state.myTeam && isMe(gv.teamB);
     var you = '<span class="hub-sr"> (your team)</span>';
     ensureModal().innerHTML = '<div class="hub-modal-card' + (meA || meB ? ' is-mine' : '') + '" id="hub-entry">' +
       '<h3 id="hub-modal-title">' + (gv.scoreA !== null ? 'Edit score' : 'Enter score') + '</h3>' +
@@ -2063,6 +2364,7 @@
     if (!root) return;
     if (state.loading) { root.innerHTML = '<p>Loading the tournament…</p>'; return; }
     D = derive();
+    POOLS = D.pools || ALL_POOLS;
     var html = state.tournament ? banner() : '';
     html += '<div class="hub-bar"><div id="hub-chip">' + chipHtml() + '</div></div>';
     state.notices.forEach(function (n) {
@@ -2080,10 +2382,13 @@
     var dir = state.anim.view;
     html += '<div class="hub-view' + (dir ? (dir > 0 ? ' is-enter-next' : ' is-enter-prev') : '') + '">';
     // A view left over from a tournament of the other format.
-    if (isSwiss() && POOLS.indexOf(state.view) >= 0) state.view = 'swiss';
+    if (isSwiss() && ALL_POOLS.indexOf(state.view) >= 0) state.view = 'swiss';
     if (!isSwiss() && state.view === 'swiss') state.view = defaultPool();
+    if (ALL_POOLS.indexOf(state.view) >= 0 && POOLS.indexOf(state.view) < 0 && !isSwiss()) state.view = defaultPool();
+    if (state.view === 'fours' && !isCaptains()) state.view = 'home';
     if (state.view === 'home') html += renderHome();
     else if (state.view === 'swiss') html += renderSwiss();
+    else if (state.view === 'fours') html += renderFours();
     else if (POOLS.indexOf(state.view) >= 0) html += renderPool(state.view);
     else if (state.view === 'brackets') html += renderBrackets();
     else html += renderTeam();
@@ -2150,12 +2455,17 @@
   var tabbar = null;
 
   function sections() {
+    // Draw & Captains: one bracket before the draft; then the 4s take the
+    // second tab and the doubles (bracket and pools) move under "2s".
+    if (draftStarted()) return [SECTIONS[0], ['fours', '4s', 'fa-users'], ['brackets', '2s', 'fa-sitemap'], SECTIONS[3]];
+    if (isCaptains()) return SECTIONS.map(function (it) { return it[0] === 'brackets' ? ['brackets', 'Bracket', it[2]] : it; });
     if (!isSwiss()) return SECTIONS;
     return SECTIONS.map(function (it) { return it[0] === 'pools' ? ['swiss', 'Swiss', it[2]] : it; });
   }
 
   function sectionIndex(view) {
-    if (POOLS.indexOf(view) >= 0 || view === 'swiss') return 1;
+    if (draftStarted() && POOLS.indexOf(view) >= 0) return 2;
+    if (POOLS.indexOf(view) >= 0 || view === 'swiss' || view === 'fours') return 1;
     for (var i = 0; i < SECTIONS.length; i++) if (SECTIONS[i][0] === view) return i;
     return 0;
   }
@@ -2168,7 +2478,7 @@
   function segHtml(withIcons, inBar) {
     var cur = sectionIndex(state.view);
     // From any page the Pools tab opens the list, so any pool is two taps away.
-    var poolHere = inBar && !isSwiss();
+    var poolHere = inBar && !isSwiss() && !draftStarted();
     var inPool = POOLS.indexOf(state.view) >= 0;
     var from = state.anim.seg === null ? cur : state.anim.seg;
     var html = '<div class="hub-seg' + (withIcons ? ' has-icons' : '') + '">' +
@@ -2195,7 +2505,7 @@
     var html = '<div id="hub-navmark"></div>';
     if (phone) return html; // phones: everything is in the bottom bar
     html += '<nav class="hub-nav" id="hub-nav" aria-label="Tournament Hub">' + segHtml(false);
-    if (inPool) html += chipsHtml();
+    if (inPool && !draftStarted()) html += chipsHtml();
     return html + '</nav>';
   }
 
@@ -2267,7 +2577,7 @@
 
   function renderTabbar() {
     var on = state.open && phoneMq.matches && !!state.tournament;
-    if (!on || isSwiss()) state.poolMenu = false;
+    if (!on || isSwiss() || draftStarted()) state.poolMenu = false;
     showTabbar(on);
     if (on) tabbar.innerHTML = (state.poolMenu ? poolMenuHtml() : '') + segHtml(false, true);
   }
@@ -2393,6 +2703,8 @@
       closePicker();
     } else if (act === 'pick-team') {
       chooseTeam(btn.getAttribute('data-id'));
+    } else if (act === 'pick-player') {
+      choosePlayer(btn.getAttribute('data-id'));
     } else if (act === 'retry') {
       flushQueue();
     } else if (act === 'refresh') {
@@ -2465,6 +2777,8 @@
       try { window.history.replaceState({ hubView: state.view }, '', window.location.href); } catch (e) { /* not essential */ }
     }
     state.myTeam = lsGet(KEYS.team);
+    state.myPlayer = lsGet(KEYS.player);
+    syncMe();
     state.loading = !state.tournament;
     render();
     flushQueue();

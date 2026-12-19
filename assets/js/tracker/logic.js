@@ -5,7 +5,7 @@
  * reused in the browser. Loads as window.TrackerLogic in the browser and as a
  * CommonJS module in Node.
  *
- * Two formats, every game to 21 (win by 2, no cap):
+ * Three formats, every game to 21 (win by 2, no cap):
  *
  * "pools": 20 teams, 4 pools of 5, round robin. Top 3 per pool -> winners
  * bracket (pool winners get a bye), bottom 2 per pool -> losers bracket.
@@ -17,7 +17,13 @@
  * exactly 8 and 8. Ranked by wins, then Buchholz (the wins minus losses of
  * the teams you played), then point difference.
  *
- * Both brackets are single elimination.
+ * "captains" (Draw & Captains): 16 players drawn into 8 doubles teams, 2
+ * pools of 4, then all 8 in one bracket seeded across pools (A1 v B4,
+ * B2 v A3, B1 v A4, A2 v B3). The 4 players in the doubles final become
+ * captains and snake-draft the other 12 into 4 teams of four; the 4s
+ * bracket is champion v champion and runner-up v runner-up, then the final.
+ *
+ * All brackets are single elimination.
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) {
@@ -332,9 +338,18 @@
     return { id: 'W' + g.id.slice(1), round: g.round, a: w(g.a), b: w(g.b) };
   });
 
+  // Draw & Captains, part 2: the 4s. Seeds 1-2 are the doubles champions'
+  // teams, 3-4 the runners-up's (see deriveFours).
+  var FOURS_TEMPLATE = [
+    { id: 'C-SF-1', round: 1, a: { seed: 1 }, b: { seed: 2 } },
+    { id: 'C-SF-2', round: 1, a: { seed: 3 }, b: { seed: 4 } },
+    { id: 'C-F', round: 2, a: { winnerOf: 'C-SF-1' }, b: { winnerOf: 'C-SF-2' } }
+  ];
+
   function bracketTemplate(kind, format) {
-    var t = kind === 'winners' ? (format === 'swiss' ? SWISS_WINNERS_TEMPLATE : WINNERS_TEMPLATE)
-      : kind === 'losers' ? LOSERS_TEMPLATE : null;
+    if (kind === 'fours') return FOURS_TEMPLATE;
+    var t = kind === 'winners' ? (format === 'swiss' || format === 'captains' ? SWISS_WINNERS_TEMPLATE : WINNERS_TEMPLATE)
+      : kind === 'losers' && format !== 'captains' ? LOSERS_TEMPLATE : null;
     if (!t) throw new Error('Unknown bracket kind: ' + kind);
     return t;
   }
@@ -461,9 +476,14 @@
     [1, 3], [2, 4], [3, 5], [1, 4], [2, 5]
   ];
 
+  // Pools of 4 (Draw & Captains): 6 games. Some team has to play twice in a
+  // row in any order of 6; this one keeps it to two games, twice.
+  var POOL4_GAME_ORDER = [[1, 2], [3, 4], [1, 3], [2, 4], [1, 4], [2, 3]];
+
   function generatePoolSchedule(teamIds, court) {
-    if (teamIds.length !== 5) throw new Error('A pool needs exactly 5 teams.');
-    return POOL_GAME_ORDER.map(function (pair, i) {
+    var order = teamIds.length === 5 ? POOL_GAME_ORDER : teamIds.length === 4 ? POOL4_GAME_ORDER : null;
+    if (!order) throw new Error('A pool needs exactly 5 teams (or 4 in Draw & Captains).');
+    return order.map(function (pair, i) {
       return {
         gameNumber: i + 1,
         court: court,
@@ -654,13 +674,139 @@
   // ---------------------------------------------------------------------
 
   var POOL_NAMES = ['A', 'B', 'C', 'D'];
+  var CAPTAINS = { players: 16, pools: ['A', 'B'], poolSize: 4, captains: 4, picks: 12 };
+
+  /**
+   * Draw & Captains bracket seeds once both pools are final: seeds 1-8 are
+   * A1, B1, A2, B2, A3, B3, A4, B4, so the 8-team template (1v8, 4v5, 2v7,
+   * 3v6) plays A1 v B4 and B2 v A3 in one half, B1 v A4 and A2 v B3 in the
+   * other.
+   */
+  function seedCaptains(poolResults) {
+    var blockers = [];
+    CAPTAINS.pools.forEach(function (p) {
+      var r = poolResults[p];
+      if (!r || !r.complete || r.rows.length !== CAPTAINS.poolSize) blockers.push({ type: 'pool-incomplete', pool: p });
+      else if (r.needsManual) blockers.push({ type: 'pool-tie', pool: p, groups: r.unresolvedGroups });
+    });
+    if (blockers.length) return { ready: false, blockers: blockers };
+    var seeds = [];
+    var poolOf = {};
+    for (var i = 0; i < CAPTAINS.poolSize; i++) {
+      CAPTAINS.pools.forEach(function (p) {
+        var id = poolResults[p].rows[i].teamId;
+        seeds.push(id);
+        poolOf[id] = p;
+      });
+    }
+    return { ready: true, winnersSeeds: seeds, losersSeeds: [], poolOf: poolOf };
+  }
+
+  /**
+   * Which captain (by pick number 1-4) makes draft pick n (1-12). Snake
+   * order: 1-2-3-4, 4-3-2-1, 1-2-3-4.
+   */
+  function snakeSlot(n) {
+    var i = n - 1;
+    var round = Math.floor(i / CAPTAINS.captains);
+    var pos = i % CAPTAINS.captains;
+    return round % 2 === 0 ? pos + 1 : CAPTAINS.captains - pos;
+  }
+
+  /** Random pairs and pools for the draw: [{ pool, slot, players: [id, id] }] x 8. */
+  function drawPartners(playerIds, random) {
+    if (playerIds.length !== CAPTAINS.players) throw new Error('The draw needs exactly 16 players.');
+    var rnd = random || Math.random;
+    var ids = playerIds.slice();
+    for (var i = ids.length - 1; i > 0; i--) {
+      var j = Math.floor(rnd() * (i + 1));
+      var t = ids[i]; ids[i] = ids[j]; ids[j] = t;
+    }
+    var out = [];
+    for (var k = 0; k < 8; k++) {
+      out.push({ pool: k < 4 ? 'A' : 'B', slot: (k % 4) + 1, players: [ids[2 * k], ids[2 * k + 1]] });
+    }
+    return out;
+  }
+
+  /** Swap two players in a draw layout (returns a new layout). */
+  function swapPartners(pairs, x, y) {
+    return pairs.map(function (p) {
+      return { pool: p.pool, slot: p.slot, players: p.players.map(function (id) { return id === x ? y : id === y ? x : id; }) };
+    });
+  }
+
+  /**
+   * Part 2 from database rows.
+   * players: [{ id, name, team_id, four_team_id, captain_pick, draft_pick }]
+   * doublesFinal: the resolved doubles final (from resolveBracket), or null.
+   * Returns the captains, picks, who is on the clock, the four 4s teams and,
+   * once the draft is complete and the final is decided, the bracket seeds.
+   */
+  function deriveFours(players, teams, matches, doublesFinal) {
+    var byId = {};
+    (players || []).forEach(function (p) { byId[p.id] = p; });
+    var captains = (players || []).filter(function (p) { return p.captain_pick; })
+      .sort(function (a, b) { return a.captain_pick - b.captain_pick; });
+    var started = captains.length === CAPTAINS.captains;
+    var picks = (players || []).filter(function (p) { return p.draft_pick; })
+      .sort(function (a, b) { return a.draft_pick - b.draft_pick; });
+    var complete = started && picks.length === CAPTAINS.picks;
+    var teamOfCaptain = {};
+    var fourTeams = captains.map(function (c) {
+      teamOfCaptain[c.captain_pick] = c.four_team_id;
+      var members = [c].concat(picks.filter(function (p) { return p.four_team_id === c.four_team_id; }));
+      return { id: c.four_team_id, captain: c, pick: c.captain_pick, players: members };
+    });
+    var next = started && !complete ? picks.length + 1 : null;
+    var onClock = next ? captains[snakeSlot(next) - 1] : null;
+    var after = [];
+    if (next) {
+      for (var n = next + 1; n <= CAPTAINS.picks && after.length < 2; n++) after.push(captains[snakeSlot(n) - 1]);
+    }
+    var available = started ? (players || []).filter(function (p) { return !p.four_team_id; })
+      .sort(function (a, b) { return a.name.localeCompare(b.name); }) : [];
+
+    // Finalists: the players on the two teams in the doubles final.
+    var finalists = null;
+    if (doublesFinal && doublesFinal.teamA && doublesFinal.teamB) {
+      finalists = (players || []).filter(function (p) { return p.team_id === doublesFinal.teamA || p.team_id === doublesFinal.teamB; });
+    }
+    var seeds = null;
+    if (started && doublesFinal && doublesFinal.winner) {
+      var champs = captains.filter(function (c) { return c.team_id === doublesFinal.winner; });
+      var others = captains.filter(function (c) { return c.team_id !== doublesFinal.winner; });
+      if (champs.length === 2 && others.length === 2) {
+        seeds = champs.concat(others).map(function (c) { return c.four_team_id; });
+      }
+    }
+    var rows = (matches || []).filter(function (m) { return m.stage === 'fours'; });
+    return {
+      started: started,
+      complete: complete,
+      captains: captains,
+      picks: picks,
+      teams: fourTeams,
+      teamOfCaptain: teamOfCaptain,
+      nextPick: next,
+      onClock: onClock,
+      after: after,
+      available: available,
+      finalists: finalists,
+      seeds: seeds,
+      rows: rows,
+      fourTeamOf: function (playerId) { var p = byId[playerId]; return p ? p.four_team_id : null; }
+    };
+  }
 
   /**
    * input: {
    *   teams:   [{ id, name, pool, slot }],
    *   matches: [{ id, stage, pool, game_number, bracket_game, team_a, team_b, score_a, score_b }],
    *   manual:  { pool: { teamId: n }, cross: { teamId: n } },
-   *   poolsFinalized: boolean
+   *   poolsFinalized: boolean,
+   *   format: 'pools' | 'swiss' | 'captains',
+   *   players: [{ id, name, team_id, four_team_id, captain_pick, draft_pick }] (captains only)
    * }
    * Returns standings per pool, bracket seeds, and (once pools are finalized and
    * seeding has no open ties) both resolved brackets.
@@ -672,6 +818,11 @@
       teamById: {}, byPool: {}, poolMatches: {}, standings: {}, seeds: null,
       brackets: {}, bracketGames: {}, bracketRow: {}, matchById: {}, matches: matches
     };
+    var format = input.format === 'swiss' ? 'swiss' : input.format === 'captains' ? 'captains' : 'pools';
+    d.format = format;
+    var poolNames = format === 'captains' ? CAPTAINS.pools : POOL_NAMES;
+    var poolSize = format === 'captains' ? CAPTAINS.poolSize : 5;
+    d.pools = poolNames;
     POOL_NAMES.forEach(function (p) { d.byPool[p] = []; });
     (input.teams || []).forEach(function (t) {
       d.teamById[t.id] = t;
@@ -682,7 +833,7 @@
 
     var scored = function (m) { return m.score_a !== null && m.score_a !== undefined; };
     var allFive = true;
-    POOL_NAMES.forEach(function (p) {
+    poolNames.forEach(function (p) {
       var ms = matches.filter(function (m) { return m.stage === 'pool' && m.pool === p; })
         .sort(function (a, b) { return a.game_number - b.game_number; });
       d.poolMatches[p] = ms;
@@ -694,23 +845,26 @@
       } catch (e) {
         d.standings[p] = { rows: [], complete: false, provisional: true, needsManual: false, unresolvedGroups: [] };
       }
-      if (d.standings[p].rows.length !== 5) allFive = false;
+      if (d.standings[p].rows.length !== poolSize) allFive = false;
     });
 
-    var format = input.format === 'swiss' ? 'swiss' : 'pools';
-    d.format = format;
     var conflict = null;
     if (format === 'swiss') {
       d.swiss = deriveSwiss(input.teams || [], matches, manual);
       d.seeds = seedSwiss(d.swiss.standings);
       conflict = d.swiss.played;
+    } else if (format === 'captains') {
+      d.seeds = seedCaptains(d.standings);
     } else if (allFive) {
       d.seeds = seedBrackets(d.standings, { manualOrder: manual.cross });
     }
-    d.templates = { winners: bracketTemplate('winners', format), losers: bracketTemplate('losers', format) };
+    var kinds = format === 'captains' ? ['winners'] : ['winners', 'losers'];
+    d.kinds = kinds;
+    d.templates = {};
+    kinds.forEach(function (k) { d.templates[k] = bracketTemplate(k, format); });
 
     if (input.poolsFinalized && d.seeds && d.seeds.ready) {
-      ['winners', 'losers'].forEach(function (kind) {
+      kinds.forEach(function (kind) {
         var results = {};
         matches.forEach(function (m) {
           if (m.stage !== kind) return;
@@ -721,8 +875,24 @@
         d.brackets[kind] = buildBracket(kind, seeds, conflict || d.seeds.poolOf, format);
         d.bracketGames[kind] = resolveBracket(d.brackets[kind], results);
       });
-      d.playoffs = playoffSchedule(d.templates, d.bracketGames, d.bracketRow);
     }
+    if (format === 'captains') {
+      var dfinal = null;
+      (d.bracketGames.winners || []).forEach(function (g) { if (g.id === 'W-F') dfinal = g; });
+      d.fours = deriveFours(input.players || [], input.teams || [], matches, dfinal);
+      d.templates.fours = FOURS_TEMPLATE;
+      if (d.fours.complete && d.fours.seeds) {
+        var fres = {};
+        matches.forEach(function (m) {
+          if (m.stage !== 'fours') return;
+          d.bracketRow[m.bracket_game] = m;
+          if (scored(m)) fres[m.bracket_game] = { scoreA: m.score_a, scoreB: m.score_b };
+        });
+        d.brackets.fours = buildBracket('fours', d.fours.seeds, function () { return false; }, format);
+        d.bracketGames.fours = resolveBracket(d.brackets.fours, fres);
+      }
+    }
+    if (d.bracketGames.winners) d.playoffs = playoffSchedule(d.templates, d.bracketGames, d.bracketRow);
     return d;
   }
 
@@ -739,7 +909,7 @@
    */
   function playoffSchedule(templates, bracketGames, bracketRow) {
     var byGame = {};
-    [['winners', 1, 2, 0], ['losers', 3, 4, 1]].forEach(function (k) {
+    [['winners', 1, 2, 0], ['losers', 3, 4, 1], ['fours', 1, 2, 2]].forEach(function (k) {
       var rounds = {};
       (templates[k[0]] || []).forEach(function (g) { (rounds[g.round] = rounds[g.round] || []).push(g); });
       Object.keys(rounds).forEach(function (r) {
@@ -753,7 +923,7 @@
       });
     });
     var courts = {};
-    ['winners', 'losers'].forEach(function (kind) {
+    ['winners', 'losers', 'fours'].forEach(function (kind) {
       (bracketGames[kind] || []).forEach(function (g) {
         var c = byGame[g.id] && byGame[g.id].court;
         if (!c) return;
@@ -813,6 +983,12 @@
     seedSwiss: seedSwiss,
     deriveSwiss: deriveSwiss,
     deriveTournament: deriveTournament,
+    CAPTAINS: CAPTAINS,
+    seedCaptains: seedCaptains,
+    snakeSlot: snakeSlot,
+    drawPartners: drawPartners,
+    swapPartners: swapPartners,
+    deriveFours: deriveFours,
     WIN_SCORE: WIN_SCORE,
     validateScore: validateScore,
     poolStandings: poolStandings,

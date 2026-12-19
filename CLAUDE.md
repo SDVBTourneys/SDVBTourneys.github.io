@@ -15,7 +15,8 @@ secrets, personal details or real event codes in it.
   - pool standings and tiebreaks;
   - cross-pool ranking and seeding;
   - brackets;
-  - Swiss pairings and standings.
+  - Swiss pairings and standings;
+  - Draw & Captains: partner draw, snake draft, 4s bracket.
 - `assets/js/tracker/tracker.js`: the hub UI. `admin.js`: the host page UI.
   `config.js`: the public Supabase URL and publishable key only.
 - `assets/css/hub-theme.css`: hub styling (index.html only).
@@ -72,7 +73,7 @@ secrets, personal details or real event codes in it.
   That's an artifact of the screenshot, not a bug.
 
 ## Hub details worth knowing
-- localStorage keys: `sdvb_team`, `sdvb_code`, `sdvb_queue`,
+- localStorage keys: `sdvb_team`, `sdvb_player`, `sdvb_code`, `sdvb_queue`,
   `sdvb_team_skip`, `sdvb_results_sort`.
 - Score rules: a game ends at exactly 21, or in overtime at exactly a
   2-point lead (23-21, not 25-21). Forfeits are recorded as 21-0.
@@ -81,3 +82,13 @@ secrets, personal details or real event codes in it.
   the rules settle ties, and the host settles any left.
 - Swiss: 16 teams; 3 wins goes to the winners bracket, 3 losses to the
   losers bracket (5 rounds at most), each an 8-team bracket.
+- Draw & Captains (`format = 'captains'`): the host enters 16 players
+  (`players` table); the host page draws them into 8 pairs (`set_partners`),
+  2 pools of 4, then one 8-team doubles bracket (stage `winners`, seeded
+  A1-B4, B2-A3, B1-A4, A2-B3). The 4 doubles finalists become captains; the
+  host sets the pick order (decided in person, `start_draft`) and enters the
+  snake draft (`draft_pick`, `draft_undo`, `reset_draft`). The 12th pick
+  creates the 4s bracket (stage `fours`, `C-SF-1`: the champions' teams,
+  `C-SF-2`: the runners-up', `C-F`). On the hub players pick their own name
+  (`sdvb_player`); once the draft starts the tabs become Home · 4s · 2s ·
+  My team, with the doubles pools under 2s.

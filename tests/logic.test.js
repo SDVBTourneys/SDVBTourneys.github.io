@@ -660,3 +660,143 @@ test('playoff courts: winners on 1-2, losers on 3-4, each round split, host can 
   const sched2 = L.playoffSchedule(sw, { winners: [], losers: [] }, {});
   assert.deepEqual(['W-QF-1', 'W-QF-2', 'W-QF-3', 'W-QF-4', 'W-F'].map((id) => sched2.byGame[id].court), [1, 1, 2, 2, 1]);
 });
+
+// ---------------------------------------------------------------------------
+// Draw & Captains
+// ---------------------------------------------------------------------------
+
+// 16 players P1-P16, drawn in order: P1 & P2 = A1, P3 & P4 = A2, ... P9 & P10 = B1.
+// In each pool the team in slot s beats every team in a higher slot, so the
+// standings are slot order. Doubles bracket and 4s games are added as asked.
+function captainsRows(opts) {
+  opts = opts || {};
+  const players = Array.from({ length: 16 }, (_, i) => ({ id: 'P' + (i + 1), name: 'P' + (i + 1), team_id: null, four_team_id: null, captain_pick: null, draft_pick: null }));
+  const layout = [];
+  for (let k = 0; k < 8; k++) layout.push({ pool: k < 4 ? 'A' : 'B', slot: (k % 4) + 1, players: ['P' + (2 * k + 1), 'P' + (2 * k + 2)] });
+  const teams = layout.map((x) => ({ id: x.pool + x.slot, name: x.players.join(' & '), pool: x.pool, slot: x.slot }));
+  layout.forEach((x) => x.players.forEach((id) => { players.find((p) => p.id === id).team_id = x.pool + x.slot; }));
+  const matches = [];
+  let n = 0;
+  for (const p of ['A', 'B']) {
+    const ids = [1, 2, 3, 4].map((s) => p + s);
+    L.generatePoolSchedule(ids, p === 'A' ? 1 : 2).forEach((g) => {
+      const aWins = ids.indexOf(g.teamA) < ids.indexOf(g.teamB);
+      matches.push({ id: 'm' + n++, stage: 'pool', pool: p, game_number: g.gameNumber, team_a: g.teamA, team_b: g.teamB, score_a: aWins ? 21 : 15, score_b: aWins ? 15 : 21 });
+    });
+  }
+  if (opts.bracket) {
+    ['W-QF-1', 'W-QF-2', 'W-QF-3', 'W-QF-4', 'W-SF-1', 'W-SF-2', 'W-F'].forEach((id) => {
+      const top = opts.bracket === 'all' || opts.bracket.includes(id);
+      // Side A (the higher seed) always wins.
+      matches.push({ id: id, stage: 'winners', bracket_game: id, score_a: top ? 21 : null, score_b: top ? 12 : null });
+    });
+  }
+  return { players, teams, matches };
+}
+
+test('Draw & Captains: pool schedule of 4 is 6 games, every pairing once', () => {
+  const s = L.generatePoolSchedule(['a', 'b', 'c', 'd'], 1);
+  assert.equal(s.length, 6);
+  const seen = new Set(s.map((g) => [g.teamA, g.teamB].sort().join()));
+  assert.equal(seen.size, 6);
+  // Nobody plays three in a row.
+  for (let i = 2; i < 6; i++) {
+    const common = [s[i - 2], s[i - 1], s[i]].map((g) => [g.teamA, g.teamB]).reduce((x, y) => x.filter((t) => y.includes(t)));
+    assert.equal(common.length, 0);
+  }
+  assert.throws(() => L.generatePoolSchedule(['a', 'b', 'c'], 1));
+});
+
+test('Draw & Captains: drawPartners makes 8 pairs over pools A and B, everyone once', () => {
+  const ids = Array.from({ length: 16 }, (_, i) => 'p' + i);
+  const pairs = L.drawPartners(ids);
+  assert.equal(pairs.length, 8);
+  assert.deepEqual(pairs.map((p) => p.pool + p.slot).sort(), ['A1', 'A2', 'A3', 'A4', 'B1', 'B2', 'B3', 'B4']);
+  assert.deepEqual(pairs.flatMap((p) => p.players).sort(), ids.slice().sort());
+  assert.throws(() => L.drawPartners(ids.slice(1)));
+  const swapped = L.swapPartners(pairs, pairs[0].players[0], pairs[7].players[1]);
+  assert.equal(swapped[0].players[0], pairs[7].players[1]);
+  assert.equal(swapped[7].players[1], pairs[0].players[0]);
+  assert.equal(pairs[0].players[0], ids.find((x) => x === pairs[0].players[0]), 'original untouched');
+});
+
+test('Draw & Captains: bracket is seeded across pools, A1 v B4, B2 v A3, B1 v A4, A2 v B3', () => {
+  const r = captainsRows({ bracket: [] });
+  const d = L.deriveTournament({ teams: r.teams, matches: r.matches, players: r.players, poolsFinalized: true, format: 'captains' });
+  assert.deepEqual(d.pools, ['A', 'B']);
+  assert.ok(d.seeds.ready);
+  assert.deepEqual(d.seeds.winnersSeeds, ['A1', 'B1', 'A2', 'B2', 'A3', 'B3', 'A4', 'B4']);
+  assert.equal(d.bracketGames.losers, undefined);
+  const qf = d.bracketGames.winners.filter((g) => g.round === 1).map((g) => g.teamA + '-' + g.teamB);
+  assert.deepEqual(qf, ['A1-B4', 'B2-A3', 'B1-A4', 'A2-B3']);
+  // Quarterfinals on courts 1 and 2.
+  assert.deepEqual(['W-QF-1', 'W-QF-2', 'W-QF-3', 'W-QF-4'].map((id) => d.playoffs.byGame[id].court), [1, 1, 2, 2]);
+});
+
+test('Draw & Captains: snake order is 1-2-3-4, 4-3-2-1, 1-2-3-4', () => {
+  assert.deepEqual(Array.from({ length: 12 }, (_, i) => L.snakeSlot(i + 1)), [1, 2, 3, 4, 4, 3, 2, 1, 1, 2, 3, 4]);
+});
+
+test('Draw & Captains: the draft, then champions v champions and runners-up v runners-up', () => {
+  const r = captainsRows({ bracket: 'all' });
+  let d = L.deriveTournament({ teams: r.teams, matches: r.matches, players: r.players, poolsFinalized: true, format: 'captains' });
+  // Side A always won: final is A1 (W-SF-1 winner) v B1, A1 champions.
+  const fin = d.bracketGames.winners.find((g) => g.id === 'W-F');
+  assert.equal(fin.winner, 'A1');
+  assert.deepEqual(d.fours.finalists.map((p) => p.id).sort(), ['P1', 'P10', 'P2', 'P9']);
+  assert.equal(d.fours.started, false);
+
+  // Pick order agreed in person: P9, P1, P10, P2.
+  ['P9', 'P1', 'P10', 'P2'].forEach((id, i) => {
+    const p = r.players.find((x) => x.id === id);
+    p.captain_pick = i + 1;
+    p.four_team_id = 'F' + id;
+    r.teams.push({ id: 'F' + id, name: 'Team ' + id, fours: true, pool: null, slot: null });
+  });
+  d = L.deriveTournament({ teams: r.teams, matches: r.matches, players: r.players, poolsFinalized: true, format: 'captains' });
+  assert.equal(d.fours.started, true);
+  assert.equal(d.fours.nextPick, 1);
+  assert.equal(d.fours.onClock.id, 'P9');
+  assert.deepEqual(d.fours.after.map((c) => c.id), ['P1', 'P10']);
+  assert.equal(d.fours.available.length, 12);
+
+  // Five picks: P9, P1, P10, P2, then P2 again.
+  const pool = ['P3', 'P4', 'P5', 'P6', 'P7', 'P8', 'P11', 'P12', 'P13', 'P14', 'P15', 'P16'];
+  const pick = (k) => {
+    const p = r.players.find((x) => x.id === pool[k - 1]);
+    p.draft_pick = k;
+    p.four_team_id = d.fours.teamOfCaptain[L.snakeSlot(k)];
+  };
+  for (let k = 1; k <= 5; k++) pick(k);
+  d = L.deriveTournament({ teams: r.teams, matches: r.matches, players: r.players, poolsFinalized: true, format: 'captains' });
+  assert.equal(d.fours.nextPick, 6);
+  assert.equal(d.fours.onClock.id, 'P10');
+  assert.deepEqual(d.fours.teams.find((t) => t.captain.id === 'P2').players.map((p) => p.id), ['P2', 'P6', 'P7']);
+  assert.equal(d.bracketGames.fours, undefined, 'no 4s bracket until the draft is done');
+
+  for (let k = 6; k <= 12; k++) pick(k);
+  ['C-SF-1', 'C-SF-2', 'C-F'].forEach((id) => r.matches.push({ id, stage: 'fours', bracket_game: id, score_a: null, score_b: null }));
+  d = L.deriveTournament({ teams: r.teams, matches: r.matches, players: r.players, poolsFinalized: true, format: 'captains' });
+  assert.equal(d.fours.complete, true);
+  assert.equal(d.fours.onClock, null);
+  assert.ok(d.fours.teams.every((t) => t.players.length === 4));
+  const g = (id) => d.bracketGames.fours.find((x) => x.id === id);
+  // Champions P1 and P2 (pick 2 and 4) meet; runners-up P9 and P10 meet.
+  assert.deepEqual([g('C-SF-1').teamA, g('C-SF-1').teamB], ['FP1', 'FP2']);
+  assert.deepEqual([g('C-SF-2').teamA, g('C-SF-2').teamB], ['FP9', 'FP10']);
+  assert.equal(g('C-F').status, 'waiting');
+  assert.deepEqual(['C-SF-1', 'C-SF-2', 'C-F'].map((id) => d.playoffs.byGame[id].court), [1, 2, 1]);
+
+  r.matches.find((m) => m.id === 'C-SF-1').score_a = 15; r.matches.find((m) => m.id === 'C-SF-1').score_b = 21;
+  r.matches.find((m) => m.id === 'C-SF-2').score_a = 21; r.matches.find((m) => m.id === 'C-SF-2').score_b = 19;
+  d = L.deriveTournament({ teams: r.teams, matches: r.matches, players: r.players, poolsFinalized: true, format: 'captains' });
+  assert.deepEqual([g('C-F').teamA, g('C-F').teamB], ['FP2', 'FP9']);
+});
+
+test('Draw & Captains: an unfinished pool or an open tie blocks seeding', () => {
+  const r = captainsRows();
+  r.matches[0].score_a = null; r.matches[0].score_b = null;
+  const d = L.deriveTournament({ teams: r.teams, matches: r.matches, players: r.players, poolsFinalized: false, format: 'captains' });
+  assert.equal(d.seeds.ready, false);
+  assert.deepEqual(d.seeds.blockers.map((b) => b.type + b.pool), ['pool-incompleteA']);
+});

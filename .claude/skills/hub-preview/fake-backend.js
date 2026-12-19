@@ -17,7 +17,7 @@ const L = require(path.join(ROOT, 'assets/js/tracker/logic.js'));
 const SUPABASE_URL = /supabaseUrl:\s*'([^']+)'/.exec(fs.readFileSync(path.join(ROOT, 'assets/js/tracker/config.js'), 'utf8'))[1];
 const uuid = () => crypto.randomUUID();
 
-const db = { tournaments: [], teams: [], matches: [], manual_order: [], score_log: [], codes: {} };
+const db = { tournaments: [], teams: [], players: [], matches: [], manual_order: [], score_log: [], codes: {} };
 
 // Bracket games created when pool play (or the Swiss stage) is finalized,
 // as in finalize_pools: [bracket_game, stage, feeds_into].
@@ -30,8 +30,16 @@ const BRACKETS = {
   swiss: [['W-QF-1', 'winners', 'W-SF-1'], ['W-QF-2', 'winners', 'W-SF-1'], ['W-QF-3', 'winners', 'W-SF-2'], ['W-QF-4', 'winners', 'W-SF-2'],
     ['W-SF-1', 'winners', 'W-F'], ['W-SF-2', 'winners', 'W-F'], ['W-F', 'winners', null],
     ['L-QF-1', 'losers', 'L-SF-1'], ['L-QF-2', 'losers', 'L-SF-1'], ['L-QF-3', 'losers', 'L-SF-2'], ['L-QF-4', 'losers', 'L-SF-2'],
-    ['L-SF-1', 'losers', 'L-F'], ['L-SF-2', 'losers', 'L-F'], ['L-F', 'losers', null]]
+    ['L-SF-1', 'losers', 'L-F'], ['L-SF-2', 'losers', 'L-F'], ['L-F', 'losers', null]],
+  captains: [['W-QF-1', 'winners', 'W-SF-1'], ['W-QF-2', 'winners', 'W-SF-1'], ['W-QF-3', 'winners', 'W-SF-2'], ['W-QF-4', 'winners', 'W-SF-2'],
+    ['W-SF-1', 'winners', 'W-F'], ['W-SF-2', 'winners', 'W-F'], ['W-F', 'winners', null]],
+  // Created by draft_pick on the 12th pick.
+  fours: [['C-SF-1', 'fours', 'C-F'], ['C-SF-2', 'fours', 'C-F'], ['C-F', 'fours', null]]
 };
+
+function newPlayer(o) {
+  return Object.assign({ id: uuid(), name: '', team_id: null, four_team_id: null, captain_pick: null, draft_pick: null }, o);
+}
 
 function newMatch(o) {
   return Object.assign({ id: uuid(), stage: null, pool: null, swiss_round: null, game_number: null, court: null, bracket_game: null, feeds_into: null,
@@ -39,12 +47,13 @@ function newMatch(o) {
 }
 
 function reset(data) {
-  db.tournaments = []; db.teams = []; db.matches = []; db.manual_order = []; db.score_log = []; db.codes = {};
+  db.tournaments = []; db.teams = []; db.players = []; db.matches = []; db.manual_order = []; db.score_log = []; db.codes = {};
   if (!data) return;
+  db.players = (data.players || []).map(newPlayer);
   ['tournaments', 'teams', 'manual_order'].forEach((k) => { if (data[k]) db[k] = data[k].map((r) => Object.assign({}, r)); });
   db.tournaments = db.tournaments.map((t) => Object.assign({ id: uuid(), name: 'Preview', format: 'pools', status: 'pool_play', pools_finalized: false,
     entry_open: true, locked: false, is_current: true, data_version: 1, event_date: null, created_at: new Date().toISOString() }, t));
-  db.teams = db.teams.map((t) => Object.assign({ pool: null, slot: null, players: null }, t));
+  db.teams = db.teams.map((t) => Object.assign({ pool: null, slot: null, players: null, fours: false }, t));
   db.matches = (data.matches || []).map(newMatch);
   Object.assign(db.codes, data.codes || {});
 }
@@ -104,12 +113,76 @@ const rpcs = {
     const stage = t.format === 'swiss' ? 'swiss' : 'pool';
     const ms = db.matches.filter((m) => m.tournament_id === t.id && m.stage === stage);
     if (!ms.length || ms.some((m) => m.score_a === null)) throw new Error('games still have no score');
-    BRACKETS[t.format === 'swiss' ? 'swiss' : 'pools'].forEach(([g, s, f]) => db.matches.push(newMatch({ tournament_id: t.id, stage: s, bracket_game: g, feeds_into: f })));
+    BRACKETS[t.format === 'swiss' || t.format === 'captains' ? t.format : 'pools'].forEach(([g, s, f]) => db.matches.push(newMatch({ tournament_id: t.id, stage: s, bracket_game: g, feeds_into: f })));
     t.pools_finalized = true; t.status = 'playoffs'; bump(t.id); return null;
   },
   reopen_pools: (b) => {
+    if (db.players.some((p) => p.tournament_id === b.p_tournament_id && p.captain_pick)) throw new Error('the 4s draft has started; reset the draft first');
     db.matches = db.matches.filter((m) => !(m.tournament_id === b.p_tournament_id && (m.stage === 'winners' || m.stage === 'losers')));
     const t = db.tournaments.find((x) => x.id === b.p_tournament_id); t.pools_finalized = false; t.status = 'pool_play'; bump(t.id); return null;
+  },
+  // Draw & Captains (supabase/migrations/*_captains_format.sql)
+  set_partners: (b) => {
+    const tid = b.p_tournament_id;
+    if (db.matches.some((m) => m.tournament_id === tid)) throw new Error('the schedule is already made; delete it to change partners');
+    const ps = db.players.filter((p) => p.tournament_id === tid);
+    if (ps.length !== 16) throw new Error('the draw needs exactly 16 players');
+    if (!Array.isArray(b.p_pairs) || b.p_pairs.length !== 8) throw new Error('the draw needs 8 pairs');
+    ps.forEach((p) => { p.team_id = null; });
+    db.teams = db.teams.filter((t) => !(t.tournament_id === tid && !t.fours));
+    b.p_pairs.forEach((x) => {
+      const [p1, p2] = x.players.map((id) => ps.find((p) => p.id === id));
+      if (!p1 || !p2 || p1 === p2) throw new Error('each pair needs two different players from this tournament');
+      const name = p1.name + ' & ' + p2.name;
+      const team = { id: uuid(), tournament_id: tid, name, players: name, pool: x.pool, slot: x.slot, fours: false };
+      db.teams.push(team); p1.team_id = team.id; p2.team_id = team.id;
+    });
+    bump(tid); return null;
+  },
+  start_draft: (b) => {
+    const tid = b.p_tournament_id;
+    const fin = db.matches.find((m) => m.tournament_id === tid && m.bracket_game === 'W-F');
+    if (!fin || fin.score_a === null) throw new Error('the doubles final has no score yet');
+    if (db.players.some((p) => p.tournament_id === tid && p.captain_pick)) throw new Error('the draft has already started');
+    if (!Array.isArray(b.p_captains) || new Set(b.p_captains).size !== 4) throw new Error('the draft needs 4 different captains');
+    b.p_captains.forEach((id, i) => {
+      const p = db.players.find((x) => x.id === id && x.tournament_id === tid);
+      if (!p) throw new Error('a captain is not a player in this tournament');
+      const team = { id: uuid(), tournament_id: tid, name: 'Team ' + p.name, players: p.name, pool: null, slot: null, fours: true };
+      db.teams.push(team); p.captain_pick = i + 1; p.four_team_id = team.id;
+    });
+    bump(tid); return null;
+  },
+  draft_pick: (b) => {
+    const tid = b.p_tournament_id;
+    const ps = db.players.filter((p) => p.tournament_id === tid);
+    const n = ps.filter((p) => p.draft_pick).length;
+    if (ps.filter((p) => p.captain_pick).length !== 4) throw new Error('the draft has not started');
+    if (n >= 12) throw new Error('the draft is complete');
+    const p = ps.find((x) => x.id === b.p_player);
+    if (!p) throw new Error('that player is not in this tournament');
+    if (p.four_team_id) throw new Error(p.name + ' is already on a 4s team');
+    const cap = ps.find((x) => x.captain_pick === L.snakeSlot(n + 1));
+    p.four_team_id = cap.four_team_id; p.draft_pick = n + 1;
+    if (n + 1 === 12) BRACKETS.fours.forEach(([g, s, f]) => db.matches.push(newMatch({ tournament_id: tid, stage: s, bracket_game: g, feeds_into: f })));
+    bump(tid); return null;
+  },
+  draft_undo: (b) => {
+    const tid = b.p_tournament_id;
+    if (db.matches.some((m) => m.tournament_id === tid && m.stage === 'fours' && m.score_a !== null)) throw new Error('a 4s game has a score; clear it first');
+    const last = db.players.filter((p) => p.tournament_id === tid && p.draft_pick).sort((x, y) => y.draft_pick - x.draft_pick)[0];
+    if (!last) throw new Error('there are no picks to undo');
+    db.matches = db.matches.filter((m) => !(m.tournament_id === tid && m.stage === 'fours'));
+    last.four_team_id = null; last.draft_pick = null;
+    bump(tid); return null;
+  },
+  reset_draft: (b) => {
+    const tid = b.p_tournament_id;
+    if (db.matches.some((m) => m.tournament_id === tid && m.stage === 'fours' && m.score_a !== null)) throw new Error('a 4s game has a score; clear it first');
+    db.matches = db.matches.filter((m) => !(m.tournament_id === tid && m.stage === 'fours'));
+    db.players.forEach((p) => { if (p.tournament_id === tid) { p.four_team_id = null; p.captain_pick = null; p.draft_pick = null; } });
+    db.teams = db.teams.filter((t) => !(t.tournament_id === tid && t.fours));
+    bump(tid); return null;
   }
 };
 
@@ -143,7 +216,11 @@ async function handle(route) {
     try {
       made = list.map((o) => {
         if (table === 'tournaments') return Object.assign({ id: uuid(), format: 'pools', status: 'setup', pools_finalized: false, entry_open: true, locked: false, is_current: false, data_version: 0, event_date: null, created_at: new Date().toISOString() }, o);
-        if (table === 'teams') return Object.assign({ id: uuid(), pool: null, slot: null, players: null }, o);
+        if (table === 'teams') return Object.assign({ id: uuid(), pool: null, slot: null, players: null, fours: false }, o);
+        if (table === 'players') {
+          if (db.players.some((p) => p.tournament_id === o.tournament_id && p.name === o.name)) throw new Error('duplicate key value violates unique constraint "players_tournament_id_name_key"');
+          return newPlayer(o);
+        }
         if (table === 'matches') {
           const row = newMatch(o);
           if (row.stage === 'swiss' && db.matches.some((m) => m.tournament_id === row.tournament_id && m.stage === 'swiss' && m.game_number === row.game_number)) {
@@ -167,6 +244,8 @@ async function handle(route) {
   if (method === 'DELETE') {
     const gone = db[table].filter((r) => matches(r, filters));
     db[table] = db[table].filter((r) => !matches(r, filters));
+    // players.team_id / four_team_id: on delete set null
+    if (table === 'teams') gone.forEach((t) => db.players.forEach((p) => { if (p.team_id === t.id) p.team_id = null; if (p.four_team_id === t.id) p.four_team_id = null; }));
     gone.forEach((r) => bump(r.tournament_id));
     return json(gone);
   }
