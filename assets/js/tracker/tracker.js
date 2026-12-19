@@ -1370,41 +1370,34 @@
   });
 
 
-  // Swiss standings (Home and the Swiss tab): one list split by record ("2–0", "1–1", ...),
-  // with the teams already through as "Winners bracket" and "Losers bracket".
-  // Each row: rank, team, then (in the bracket groups) record, Buchholz and
-  // point difference in grey, in columns titled in the group heading.
+  // Swiss standings (Home and the Swiss tab): one list split by record
+  // ("3–0", "2–1", ...), best record first. Each row: rank, team, then
+  // Buchholz Diff and point difference in grey, in columns titled in the
+  // group heading.
   function swissGroups() {
     var st = D.swiss.standings;
     if (!st.rows.length) return '<p class="hub-muted">The teams have not been set up yet.</p>';
     var groups = [];
     var byKey = {};
     st.rows.forEach(function (r) {
-      var key = r.status === 'alive' ? r.w + '\u2013' + r.l : r.status;
+      var key = r.w + '\u2013' + r.l;
       if (!byKey[key]) {
-        byKey[key] = { key: key, status: r.status, w: r.w, l: r.l, rows: [] };
+        byKey[key] = { key: key, w: r.w, l: r.l, rows: [] };
         groups.push(byKey[key]);
       }
       byKey[key].rows.push(r);
     });
-    var place = function (g) {
-      return g.status === 'winners' ? -1e3 : g.status === 'losers' ? 1e3 : -(g.w * 10 - g.l);
-    };
-    groups.sort(function (a, b) { return place(a) - place(b); });
-    var TITLE = { winners: 'Winners bracket', losers: 'Losers bracket' };
+    groups.sort(function (a, b) { return (b.w - a.w) || (a.l - b.l); });
     var html = '<div class="hub-sg">';
     groups.forEach(function (g) {
-      var out = g.status !== 'alive';
-      html += '<h4 class="hub-sg-head"><span>' + (TITLE[g.status] || g.key) + '</span><span class="hub-sg-cols">' +
-        (out ? '<span class="hub-sg-c is-rec">W\u2013L</span>' : '') +
+      html += '<h4 class="hub-sg-head"><span>' + g.key + '</span><span class="hub-sg-cols">' +
         '<span class="hub-sg-c"><abbr title="Buchholz Diff: the wins minus losses of every team you have played, added up">Buch.</abbr></span>' +
         '<span class="hub-sg-c is-diff">Diff</span></span></h4><ol class="hub-sg-list">';
       g.rows.forEach(function (r) {
         var me = state.myTeam && r.teamId === state.myTeam;
         html += '<li class="hub-sg-row"><span class="hub-sg-rank">' + r.rank + '</span>' +
           '<span class="hub-sg-team' + (me ? ' is-me' : '') + '">' + esc(teamName(r.teamId)) + '</span>' +
-          '<span class="hub-sg-nums">' + (out ? '<span class="hub-sg-c is-rec">' + record(r) + '</span>' : '') +
-          '<span class="hub-sg-c">' + signed(r.buchholz) + '</span><span class="hub-sg-c is-diff">' + signed(r.diff) + '</span></span></li>';
+          '<span class="hub-sg-nums"><span class="hub-sg-c">' + signed(r.buchholz) + '</span><span class="hub-sg-c is-diff">' + signed(r.diff) + '</span></span></li>';
       });
       html += '</ol>';
     });
