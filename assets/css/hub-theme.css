@@ -810,3 +810,47 @@ html.hub-modal-open .hub-toast { visibility: hidden; }
 @media (min-width: 737px) { .hub-tree-final { display: none; } }
 /* Desktop: team names fit on one line in the all-pools table. */
 @media (min-width: 737px) { .hub-ap-team .hub-ap-line { display: inline; } .hub-ap-team .hub-ap-line + .hub-ap-line::before { content: " "; } }
+
+/* ---- Draw & Captains */
+/* The 2s tab (once the 4s draft starts): Bracket, Pool A, Pool B. Words with
+   a blue underline under the open one, like the host page's tabs. */
+.hub-dnav { display: flex; gap: 1.6em; margin: 0 0 1.4em; border-bottom: 1px solid var(--line); }
+.hub button.hub-dnav-item {
+  min-height: 44px; height: auto; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none;
+  font-size: 0.78em; font-weight: 600; letter-spacing: 0.2em; text-transform: uppercase; color: var(--mute) !important;
+}
+.hub button.hub-dnav-item:hover { color: #fff !important; background: none; }
+.hub button.hub-dnav-item.is-active { color: #fff !important; box-shadow: inset 0 -2px 0 var(--sys); }
+
+/* On the clock: the "next game" block, with a neutral rule (it isn't about you) */
+.hub .hub-panel.hub-next.hub-clock { border-left-color: rgba(255, 255, 255, 0.4); margin-bottom: 1.8em; }
+
+/* Draft board: a column per captain in pick order, picks under it */
+.hub-board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: 0.7em; margin-bottom: 0.4em; }
+.hub-board-hd { padding-bottom: 0.35em; border-bottom: 1px solid #fff; }
+.hub-board-cap { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hub-board-cap.is-me { color: var(--acc); }
+.hub-board-pick { display: block; font-size: 0.75em; color: var(--mute); }
+.hub-board-c { min-height: 2.3em; padding: 0.45em 0 0.3em; border-bottom: 1px solid var(--line); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hub-board-c.is-next { border-bottom: 1px dashed var(--sys); color: var(--sys); }
+.hub-board-n { margin-right: 0.35em; font-size: 0.72em; color: var(--mute); font-variant-numeric: tabular-nums; }
+.hub-board-c.is-next .hub-board-n { color: var(--sys); }
+.hub-dp.is-me { color: var(--acc); }
+
+/* Players still available: two columns of names */
+.hub-avail { columns: 2; column-gap: 1.6em; }
+.hub-avail-p { break-inside: avoid; padding: 0.55em 0; border-bottom: 1px solid var(--line); }
+
+/* 4s teams: name, then the four players */
+.hub-fteam { display: grid; grid-template-columns: minmax(6.5em, auto) minmax(0, 1fr); column-gap: 1em; align-items: baseline;
+  padding: 0.6em 0; border-bottom: 1px solid var(--line); }
+.hub-fteam-name { font-weight: 600; }
+.hub-fteam-name.is-me { color: var(--acc); }
+.hub-fteam-players { color: var(--mute); }
+.hub-fteam-players .hub-dp.is-me { color: var(--acc); }
+.hub-champ-roster { display: block; font-size: 0.6em; font-weight: 400; color: var(--mute); }
+
+/* Who are you? Players in two columns */
+.hub-picker-players { display: grid !important; grid-template-columns: 1fr 1fr; column-gap: 0.8em; }
+.hub-me-four { margin: 0 0 0.6em; font-size: 1.1em; }
+.hub-me-text { color: var(--acc); }

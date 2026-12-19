@@ -58,7 +58,9 @@ body.is-host #admin { background: none; box-shadow: none; }
 /* Actions that remove things */
 #admin button[data-act$="-delete"],
 #admin button[data-act="reopen"],
-#admin button[data-act="game-clear"] { color: var(--bad) !important; }
+#admin button[data-act="game-clear"],
+#admin button[data-act="draw-clear"],
+#admin button[data-act="draft-reset"] { color: var(--bad) !important; }
 #admin .hub-notice.is-error button.hub-primary { border-color: var(--bad); color: var(--bad) !important; }
 #admin button[data-act="confirm-cancel"],
 #admin button[data-act="game-cancel"] { color: var(--mute) !important; }
@@ -191,3 +193,35 @@ body.is-host #admin { background: none; box-shadow: none; }
 .hub-court-pick { margin: 0.2em 0 0.8em; }
 .hub-court-pick label { display: inline-flex; align-items: center; gap: 0.6em; font-weight: 400; }
 .hub-court-pick select { width: auto; min-height: 44px; }
+
+/* ---- Draw & Captains */
+#admin textarea {
+  width: 100%; padding: 0.4em 0; border: 0; border-bottom: 1px solid var(--line-strong); border-radius: 0;
+  background: transparent; color: #fff; font: inherit; font-size: 1em; resize: vertical;
+}
+#admin textarea:focus { border-bottom-color: var(--sys); box-shadow: inset 0 -1px 0 var(--sys); outline: none; }
+#admin label textarea { margin-top: 0.3em; font-size: 1.333em; letter-spacing: 0; font-weight: 300; }
+#admin .adm-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4em 1.4em; margin-bottom: 0.4em; }
+
+/* Partners: two pool columns, a pair per row, each name tappable to swap */
+#admin .adm-pairs { display: grid; grid-template-columns: 1fr 1fr; column-gap: 1.4em; margin-bottom: 1.2em; }
+#admin .adm-pool { padding-bottom: 0.4em; border-bottom: 1px solid #fff; font-size: 0.75em; font-weight: 600; letter-spacing: 0.2em; text-transform: uppercase; }
+#admin .adm-pair { display: flex; flex-wrap: wrap; align-items: center; column-gap: 0.35em; min-height: 44px; border-bottom: 1px solid var(--line); }
+#admin .adm-pair button.adm-player { min-height: 44px; padding: 0; font-weight: 400; color: #fff !important; }
+#admin .adm-pair button.adm-player.is-on { color: var(--sys) !important; box-shadow: inset 0 -2px 0 var(--sys); text-decoration: none; }
+#admin .adm-amp { color: var(--mute); }
+
+/* Draft: who is on the clock, then the board */
+#admin .adm-clock { margin: 0 0 1.8em; padding: 0.2em 0 0.2em 0.9em; border-left: 1px solid var(--line-strong); }
+#admin .adm-clock-k { font-size: 0.75em; font-weight: 600; letter-spacing: 0.2em; text-transform: uppercase; color: var(--mute); }
+#admin .adm-clock-big { font-size: 1.6em; font-weight: 600; line-height: 1.25; }
+#admin .adm-avail { font-size: 1.05em; }
+#admin .adm-cap { align-items: center; margin: 0; border-bottom: 1px solid var(--line); }
+#admin .adm-cap label { margin: 0; font-size: 1em; font-weight: 400; letter-spacing: 0; text-transform: none; color: #fff; }
+#admin .adm-cap select { border-bottom: 0; }
+#admin .adm-board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: 0.8em; }
+#admin .adm-board-hd { padding-bottom: 0.3em; border-bottom: 1px solid #fff; }
+#admin .adm-board-hd strong { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#admin .adm-board-hd small { font-size: 0.8em; }
+#admin .adm-board-c { min-height: 2.2em; padding: 0.4em 0; border-bottom: 1px solid var(--line); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#admin .adm-board-c.is-next { border-bottom: 1px dashed var(--sys); color: var(--sys); }

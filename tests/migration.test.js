@@ -66,3 +66,31 @@ test('Swiss migration: bracket games match the Swiss templates', () => {
   assert.equal(Object.keys(rows).length, 14);
   assert.deepEqual(rows, js);
 });
+
+test('Draw & Captains migration: bracket games match the JavaScript templates', () => {
+  const capFile = fs.readdirSync(dir).find((f) => /captains_format\.sql$/.test(f));
+  const capSql = fs.readFileSync(path.join(dir, capFile), 'utf8');
+  const parse = (block, re) => {
+    const rows = {};
+    let m;
+    while ((m = re.exec(block))) rows[m[1]] = m[2] === 'null' ? null : m[2].replace(/'/g, '');
+    return rows;
+  };
+  const js = (kind) => {
+    const rows = {};
+    const t = L.bracketTemplate(kind, 'captains');
+    t.forEach((g) => { rows[g.id] = null; });
+    t.forEach((g) => [g.a, g.b].forEach((s) => { if (s.winnerOf) rows[s.winnerOf] = g.id; }));
+    return rows;
+  };
+  // Doubles bracket: the captains branch of finalize_pools.
+  const doubles = capSql.slice(capSql.indexOf("elsif v_t.format = 'captains'"), capSql.indexOf('  else\n    select count(*)', capSql.indexOf("elsif v_t.format = 'captains'")));
+  const fromSql = parse(doubles, /\('(W-[A-Z0-9-]+)',\s*'winners',\s*(null|'[^']+')\)/g);
+  assert.equal(Object.keys(fromSql).length, 7);
+  assert.deepEqual(fromSql, js('winners'));
+  // 4s bracket: created by draft_pick.
+  const fours = capSql.slice(capSql.indexOf('function public.draft_pick'), capSql.indexOf('function public.draft_undo'));
+  const fromSql4 = parse(fours, /\('(C-[A-Z0-9-]+)',\s*(null|'[^']+')\)/g);
+  assert.equal(Object.keys(fromSql4).length, 3);
+  assert.deepEqual(fromSql4, js('fours'));
+});
