@@ -1370,31 +1370,9 @@
   });
 
 
-  function swissTable() {
-    var st = D.swiss.standings;
-    if (!st.rows.length) return '<p class="hub-muted">The teams have not been set up yet.</p>';
-    var html = '<table class="hub-table hub-swiss-table"><thead><tr><th>#</th><th>Team</th><th class="num">W-L</th>' +
-      '<th class="num"><abbr title="Opponent wins: the total wins of every team you have played">Opp W</abbr></th><th class="num">Diff</th></tr></thead><tbody>';
-    // One heading per group (rows are sorted wins first, so each group is
-    // together) instead of a tag on every row.
-    var GROUP = { winners: 'Winners bracket', alive: 'Still playing', losers: 'Losers bracket' };
-    var lastGroup = null;
-    var grouped = st.rows.some(function (r) { return r.status !== 'alive'; });
-    st.rows.forEach(function (r) {
-      if (grouped && r.status !== lastGroup) {
-        html += '<tr class="hub-group-row"><th colspan="5" scope="colgroup">' + GROUP[r.status] + '</th></tr>';
-        lastGroup = r.status;
-      }
-      var cls = (r.teamId === state.myTeam ? 'is-mine' : '');
-      html += '<tr class="' + cls + '"><td>' + r.rank + '</td><td class="hub-team">' + esc(teamName(r.teamId)) + '</td><td class="num">' + record(r) + '</td><td class="num">' + r.buchholz +
-        '</td><td class="num">' + signed(r.diff) + '</td></tr>';
-    });
-    return html + '</tbody></table>' + swissTieNotes();
-  }
-
-  // Swiss standings on Home: one list split by record ("2–0", "1–1", ...),
+  // Swiss standings (Home and the Swiss tab): one list split by record ("2–0", "1–1", ...),
   // with the teams already through as "Winners bracket" and "Losers bracket".
-  // Each row: rank, team, then Opp W and point difference in grey.
+  // Each row: rank, team, then Opp and point difference in grey.
   function swissGroups() {
     var st = D.swiss.standings;
     if (!st.rows.length) return '<p class="hub-muted">The teams have not been set up yet.</p>';
@@ -1434,7 +1412,7 @@
   function swissHow() {
     return '<details class="hub-how" data-how="swiss"' + (state.howOpen ? ' open' : '') + '><summary>How Swiss ranking works</summary>' +
       '<p>3 wins: winners bracket. 3 losses: losers bracket.<br>' +
-      'Ranked by wins, then Opp W (the total wins of every team you played), then point differential.</p></details>';
+      'Ranked by wins, then Opp (the total wins of every team you played), then point differential.</p></details>';
   }
 
   // The round being played, court by court.
@@ -1496,7 +1474,7 @@
     var sw = D.swiss;
     var html = swissBracket();
     if (!sw.rounds.length) html += '<p class="hub-muted">Round 1 has not been drawn yet.</p>';
-    html += '<h3>Standings</h3>' + swissTable() + pendingNote('swiss') + swissHow();
+    html += '<h3>Standings</h3>' + swissGroups() + pendingNote('swiss') + swissHow();
     if (sw.standings.needsManual) {
       html += '<div class="hub-notice"><span>Some teams are tied on every number. The host will decide their seeds.</span></div>';
     }
@@ -1670,10 +1648,10 @@
       '<dl class="hub-me-stats">' +
         (isSwiss() ? '' : '<div><dt>Pool</dt><dd>' + viewLink(team.pool, esc(team.pool), 'Pool ' + team.pool + ': open the pool') + '</dd></div>') +
         (row ? '<div><dt>Place</dt><dd>' + (isSwiss()
-          ? viewLink('swiss', '#' + row.rank, 'Place ' + row.rank + ': open the standings', '.hub-swiss-table tr.is-mine')
+          ? viewLink('swiss', '#' + row.rank, 'Place ' + row.rank + ': open the standings', '.hub-sg-team.is-me')
           : viewLink(team.pool, '#' + row.rank, 'Place ' + row.rank + ': open Pool ' + team.pool)) + '</dd></div>' +
           '<div><dt>Record</dt><dd>' + record(row) + '</dd></div>' +
-          (isSwiss() ? '<div><dt>Opp W</dt><dd>' + row.buchholz + '</dd></div>' : '') +
+          (isSwiss() ? '<div><dt>Opp</dt><dd>' + row.buchholz + '</dd></div>' : '') +
           '<div><dt>Diff</dt><dd>' + signed(row.diff) + '</dd></div>' : '') +
       '</dl>' +
       '<p class="hub-change-team">Not you? <button type="button" class="hub-link" data-act="picker-open">Change team</button></p></div>';
@@ -2266,6 +2244,15 @@
     showTabbar(on);
     if (on) tabbar.innerHTML = (state.poolMenu ? poolMenuHtml() : '') + segHtml(false, true);
   }
+
+  // On a phone the hub card nearly fills the screen, so a tap on the thin
+  // edge beside it is a slip, not a request to leave: the template closes an
+  // article on any click that reaches <body>, so stop those here while the
+  // hub is open. The × (and Escape) still close it.
+  var wrapperEl = document.getElementById('wrapper');
+  if (wrapperEl) wrapperEl.addEventListener('click', function (ev) {
+    if (state.open && phoneMq.matches) ev.stopPropagation();
+  });
 
   // The pool list closes on a tap anywhere else, or on Escape.
   document.addEventListener('click', function (ev) {
