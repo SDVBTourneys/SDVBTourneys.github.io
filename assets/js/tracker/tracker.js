@@ -493,7 +493,7 @@
     var html = '';
     runs(st.rows.filter(function (r) { return r.tiebreak; }), function (r) { return [r.w, r.l, r.buchholz, r.diff].join(); }).forEach(function (grp) {
       if (grp.length < 2) return;
-      html += '<p class="hub-legend hub-tie">Tie at ' + record(grp[0]) + ', Buchholz ' + signed(grp[0].buchholz) + ', ' + signed(grp[0].diff) +
+      html += '<p class="hub-legend hub-tie">Tie at ' + record(grp[0]) + ', Buchholz Diff ' + signed(grp[0].buchholz) + ', ' + signed(grp[0].diff) +
         '. ' + settledBy(grp, games) + '</p>';
     });
     return html;
@@ -1397,7 +1397,7 @@
       var out = g.status !== 'alive';
       html += '<h4 class="hub-sg-head"><span>' + (TITLE[g.status] || g.key) + '</span><span class="hub-sg-cols">' +
         (out ? '<span class="hub-sg-c is-rec">W\u2013L</span>' : '') +
-        '<span class="hub-sg-c"><abbr title="Buchholz: the wins minus losses of every team you have played, added up">Buch.</abbr></span>' +
+        '<span class="hub-sg-c"><abbr title="Buchholz Diff: the wins minus losses of every team you have played, added up">Buch.</abbr></span>' +
         '<span class="hub-sg-c is-diff">Diff</span></span></h4><ol class="hub-sg-list">';
       g.rows.forEach(function (r) {
         var me = state.myTeam && r.teamId === state.myTeam;
@@ -1414,9 +1414,9 @@
   // How Swiss ranking works, folded like "How ties are broken".
   function swissHow() {
     return '<details class="hub-how" data-how="swiss"' + (state.howOpen ? ' open' : '') + '><summary>How Swiss ranking works</summary>' +
-      '<p>3 wins: winners bracket. 3 losses: losers bracket.<br>' +
-      'Ranked by wins, then Buchholz (Buch.), then point differential.<br>' +
-      'Buchholz adds up the wins minus losses of every team you have played, so a higher number means tougher opponents.</p></details>';
+      '<p>Ranked by wins, then Buchholz Differential (Buch.), then point differential.<br>' +
+      'Buchholz Diff adds up the wins minus losses of every team you have played, so a higher number means tougher opponents.<br>' +
+      'Getting to 3 wins before 3 losses advances you to the winners bracket. 3 losses before 3 wins lands you in the losers bracket.</p></details>';
   }
 
   // The round being played, court by court.
@@ -1655,7 +1655,7 @@
           ? viewLink('swiss', '#' + row.rank, 'Place ' + row.rank + ': open the standings', '.hub-sg-team.is-me')
           : viewLink(team.pool, '#' + row.rank, 'Place ' + row.rank + ': open Pool ' + team.pool)) + '</dd></div>' +
           '<div><dt>Record</dt><dd>' + record(row) + '</dd></div>' +
-          (isSwiss() ? '<div><dt><abbr title="Buchholz: the wins minus losses of every team you have played, added up">Buch.</abbr></dt><dd>' + signed(row.buchholz) + '</dd></div>' : '') +
+          (isSwiss() ? '<div><dt><abbr title="Buchholz Diff: the wins minus losses of every team you have played, added up">Buch.</abbr></dt><dd>' + signed(row.buchholz) + '</dd></div>' : '') +
           '<div><dt>Diff</dt><dd>' + signed(row.diff) + '</dd></div>' : '') +
       '</dl>' +
       '<p class="hub-change-team">Not you? <button type="button" class="hub-link" data-act="picker-open">Change team</button></p></div>';
