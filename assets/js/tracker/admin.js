@@ -333,7 +333,9 @@
         '<p>' + (isSwiss() ? 'Swiss (16 teams) · ' + S.teams.length + ' teams · ' : isCaptains() ? 'Draw & Captains · ' + S.players.length + ' players · ' : 'Pools (20 teams) · ' + S.teams.length + ' teams · ') +
         (sw ? (sw.currentRound ? 'round ' + sw.currentRound + ' · ' : '') + scored + ' of ' + poolGames.length + ' Swiss games scored · ' +
           (t.pools_finalized ? 'Swiss finalized' : 'Swiss open')
-        : scored + ' of ' + poolGames.length + ' pool games scored · ' + (t.pools_finalized ? 'pools finalized' : 'pools open')) +
+        : isCaptains() && !poolGames.length ? 'partners not drawn yet'
+        : scored + ' of ' + poolGames.length + ' pool games scored · ' + (t.pools_finalized ? 'pools finalized' : 'pools open') +
+          (isCaptains() && D && D.fours && D.fours.started ? ' · 4s draft: ' + (D.fours.complete ? 'done' : D.fours.picks.length + ' of 12 picks') : '')) +
         (t.is_current ? ' · shown on the site' : ' · not shown on the site') + '</p>';
       if (S.hasCode === false) html += noCodeWarning();
       if (!t.is_current) html += '<button type="button" data-act="make-current">Show this tournament on the site</button>';
@@ -537,8 +539,8 @@
     S.players.forEach(function (p) {
       html += '<div class="hub-game" data-player="' + esc(p.id) + '"><div class="hub-game-row">' +
         '<div class="hub-game-teams"><input class="pl-name" type="text" value="' + esc(p.name) + '" aria-label="Player name"></div>' +
-        '<div class="hub-game-act"><button type="button" data-act="player-save" data-id="' + esc(p.id) + '">Rename</button>' +
-        (drawn ? '' : ' <button type="button" data-act="player-delete" data-id="' + esc(p.id) + '">Remove</button>') + '</div></div></div>';
+        '<div class="hub-game-act"><button type="button" data-act="player-save" data-id="' + esc(p.id) + '">Save</button>' +
+        (drawn ? '' : ' <button type="button" data-act="player-delete" data-id="' + esc(p.id) + '">Delete</button>') + '</div></div></div>';
     });
     if (drawn) {
       html += '<p class="hub-muted" style="margin-top:0.8em">Partners are drawn, so players can be renamed but not added or removed.' +

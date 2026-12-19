@@ -1071,7 +1071,7 @@
         var c = started[p] ? cut : '';
         if (!r) { html += '<td' + c + '></td>'; return; }
         var me = state.myTeam && isMe(r.teamId);
-        html += '<td' + c + '><span class="hub-ap-team' + (me ? ' is-me' : '') + (anyStarted && !started[p] ? ' is-unranked' : '') + '">' + stackedName(r.teamId) + '</span>' +
+        html += '<td' + c + '><span class="hub-ap-team' + (me ? ' is-me' : '') + (anyStarted && !started[p] ? ' is-unranked' : '') + '">' + (POOLS.length > 2 ? stackedName(r.teamId) : esc(teamName(r.teamId))) + '</span>' +
           (started[p] ? '<span class="hub-ap-rec">' + record(r) + ' · ' + signed(r.diff) + '</span>' : '') + '</td>';
       });
       html += '</tr>';
@@ -1974,14 +1974,15 @@
     var partner = team ? state.players.filter(function (p) { return p.team_id === team.id && p.id !== me.id; })[0] : null;
     var html = '<div class="hub-panel hub-me"><div class="hub-me-label">My team</div>' +
       '<h2 class="hub-me-name">' + esc(me.name) + '</h2>' +
-      '<dl class="hub-me-stats">' +
-        (partner ? '<div><dt>Partner</dt><dd>' + esc(partner.name) + '</dd></div>' : '') +
-        (team ? '<div><dt>Pool</dt><dd>' + viewLink(team.pool, esc(team.pool), 'Pool ' + team.pool + ': open the pool') + '</dd></div>' : '') +
+      (partner || four ? '<p class="hub-me-four">' +
+        (partner ? '<span class="hub-muted">Partner</span> ' + esc(partner.name) : '') +
+        (partner && four ? '<span class="hub-muted"> \u00b7 </span>' : '') +
+        (four ? '<span class="hub-muted">4s</span> ' + viewLink('fours', esc(four.name), four.name + ': open the 4s') : '') + '</p>' : '') +
+      (!team ? '' : '<dl class="hub-me-stats">' +
+        '<div><dt>Pool</dt><dd>' + viewLink(team.pool, esc(team.pool), 'Pool ' + team.pool + ': open the pool') + '</dd></div>' +
         (row ? '<div><dt>Place</dt><dd>' + viewLink(team.pool, '#' + row.rank, 'Place ' + row.rank + ': open Pool ' + team.pool) + '</dd></div>' +
           '<div><dt>Record</dt><dd>' + record(row) + '</dd></div><div><dt>Diff</dt><dd>' + signed(row.diff) + '</dd></div>' : '') +
-      '</dl>' +
-      (four ? '<p class="hub-me-four">4s \u00b7 ' + viewLink('fours', esc(four.name), four.name + ': open the 4s') + '</p>' : '') +
-      (team ? '' : '<p class="hub-muted">Partners haven\u2019t been drawn yet.</p>') +
+      '</dl>') +
       '<p class="hub-change-team">Not you? <button type="button" class="hub-link" data-act="picker-open">Change</button></p></div>';
     html += nextGameCard();
     if (four && D.fours) {
