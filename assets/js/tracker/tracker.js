@@ -493,7 +493,7 @@
     var html = '';
     runs(st.rows.filter(function (r) { return r.tiebreak; }), function (r) { return [r.w, r.l, r.buchholz, r.diff].join(); }).forEach(function (grp) {
       if (grp.length < 2) return;
-      html += '<p class="hub-legend hub-tie">Tie at ' + record(grp[0]) + ', ' + grp[0].buchholz + ' opponent wins, ' + signed(grp[0].diff) +
+      html += '<p class="hub-legend hub-tie">Tie at ' + record(grp[0]) + ', Buchholz ' + grp[0].buchholz + ', ' + signed(grp[0].diff) +
         '. ' + settledBy(grp, games) + '</p>';
     });
     return html;
@@ -1372,7 +1372,8 @@
 
   // Swiss standings (Home and the Swiss tab): one list split by record ("2–0", "1–1", ...),
   // with the teams already through as "Winners bracket" and "Losers bracket".
-  // Each row: rank, team, then Opp and point difference in grey.
+  // Each row: rank, team, then (in the bracket groups) record, Buchholz and
+  // point difference in grey, in columns titled in the group heading.
   function swissGroups() {
     var st = D.swiss.standings;
     if (!st.rows.length) return '<p class="hub-muted">The teams have not been set up yet.</p>';
@@ -1394,14 +1395,16 @@
     var html = '<div class="hub-sg">';
     groups.forEach(function (g) {
       var out = g.status !== 'alive';
-      html += '<h4 class="hub-sg-head"><span>' + (TITLE[g.status] || g.key) + '</span><span class="hub-sg-count">' +
-        g.rows.length + (g.rows.length === 1 ? ' team' : ' teams') + '</span></h4><ol class="hub-sg-list">';
+      html += '<h4 class="hub-sg-head"><span>' + (TITLE[g.status] || g.key) + '</span><span class="hub-sg-cols">' +
+        (out ? '<span class="hub-sg-c is-rec">W\u2013L</span>' : '') +
+        '<span class="hub-sg-c"><abbr title="Buchholz: the total wins of every team you have played">Buch.</abbr></span>' +
+        '<span class="hub-sg-c is-diff">Diff</span></span></h4><ol class="hub-sg-list">';
       g.rows.forEach(function (r) {
         var me = state.myTeam && r.teamId === state.myTeam;
         html += '<li class="hub-sg-row"><span class="hub-sg-rank">' + r.rank + '</span>' +
           '<span class="hub-sg-team' + (me ? ' is-me' : '') + '">' + esc(teamName(r.teamId)) + '</span>' +
-          '<span class="hub-sg-nums">' + (out ? record(r) + ' · ' : '') +
-          '<abbr title="Opponent wins: the total wins of every team you have played">Opp</abbr> ' + r.buchholz + ' · ' + signed(r.diff) + '</span></li>';
+          '<span class="hub-sg-nums">' + (out ? '<span class="hub-sg-c is-rec">' + record(r) + '</span>' : '') +
+          '<span class="hub-sg-c">' + r.buchholz + '</span><span class="hub-sg-c is-diff">' + signed(r.diff) + '</span></span></li>';
       });
       html += '</ol>';
     });
@@ -1412,7 +1415,8 @@
   function swissHow() {
     return '<details class="hub-how" data-how="swiss"' + (state.howOpen ? ' open' : '') + '><summary>How Swiss ranking works</summary>' +
       '<p>3 wins: winners bracket. 3 losses: losers bracket.<br>' +
-      'Ranked by wins, then Opp (the total wins of every team you played), then point differential.</p></details>';
+      'Ranked by wins, then Buchholz (Buch.), then point differential.<br>' +
+      'Buchholz is the total wins of every team you have played, so a higher number means tougher opponents.</p></details>';
   }
 
   // The round being played, court by court.
@@ -1651,7 +1655,7 @@
           ? viewLink('swiss', '#' + row.rank, 'Place ' + row.rank + ': open the standings', '.hub-sg-team.is-me')
           : viewLink(team.pool, '#' + row.rank, 'Place ' + row.rank + ': open Pool ' + team.pool)) + '</dd></div>' +
           '<div><dt>Record</dt><dd>' + record(row) + '</dd></div>' +
-          (isSwiss() ? '<div><dt>Opp</dt><dd>' + row.buchholz + '</dd></div>' : '') +
+          (isSwiss() ? '<div><dt><abbr title="Buchholz: the total wins of every team you have played">Buch.</abbr></dt><dd>' + row.buchholz + '</dd></div>' : '') +
           '<div><dt>Diff</dt><dd>' + signed(row.diff) + '</dd></div>' : '') +
       '</dl>' +
       '<p class="hub-change-team">Not you? <button type="button" class="hub-link" data-act="picker-open">Change team</button></p></div>';
