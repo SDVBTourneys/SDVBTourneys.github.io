@@ -554,9 +554,25 @@ test('Swiss standings: wins, then fewer losses, then Buchholz, then diff', () =>
   ]);
   assert.deepEqual(ids(st.rows), ['A', 'D', 'B', 'C', 'E']);
   const row = (id) => st.rows.find((r) => r.teamId === id);
-  assert.equal(row('A').buchholz, 1); // B has 1 win, C has 0
-  assert.equal(row('B').buchholz, 2); // A 2 + E 0
-  assert.equal(row('E').buchholz, 2); // D 1 + B 1
+  // Buchholz: each opponent's wins minus losses, added up.
+  assert.equal(row('A').buchholz, -1); // B 1-1 (0) + C 0-1 (-1)
+  assert.equal(row('B').buchholz, 0); // A 2-0 (+2) + E 0-2 (-2)
+  assert.equal(row('E').buchholz, 1); // D 1-0 (+1) + B 1-1 (0)
+});
+
+test('Swiss standings: Buchholz counts opponents\' losses, not just their wins', () => {
+  // X and Y both won 21-10. X's opponent P then went 3-2 (5 games); Y's
+  // opponent Q went 3-1. Both have 3 wins, but Q lost less: Y ranks higher.
+  const st = L.swissStandings(['X', 'Y', 'P', 'Q', 'A1', 'A2', 'A3', 'C1', 'B1', 'B2', 'B3'], [
+    g('X', 'P', 21, 10), g('Y', 'Q', 21, 10),
+    g('C1', 'P', 21, 15), g('P', 'A1', 21, 15), g('P', 'A2', 21, 15), g('P', 'A3', 21, 15),
+    g('Q', 'B1', 21, 15), g('Q', 'B2', 21, 15), g('Q', 'B3', 21, 15)
+  ]);
+  const row = (id) => st.rows.find((r) => r.teamId === id);
+  assert.equal(row('X').buchholz, 1); // P 3-2
+  assert.equal(row('Y').buchholz, 2); // Q 3-1
+  const order = ids(st.rows);
+  assert.ok(order.indexOf('Y') < order.indexOf('X'), 'Y faced the stronger opponent');
 });
 
 test('Swiss standings: Buchholz breaks a tie in record, then diff', () => {

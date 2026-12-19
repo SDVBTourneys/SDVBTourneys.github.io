@@ -247,14 +247,20 @@
   text-transform: uppercase; color: #fff;
 }
 .hub .hub-sg-head:first-child { margin-top: 0.4em; }
-.hub-sg-count { color: var(--mute); font-weight: 400; letter-spacing: 0.15em; font-size: max(12px, 0.9em); }
 .hub ol.hub-sg-list { list-style: none; margin: 0; padding: 0; }
 .hub-sg-row { display: flex; align-items: baseline; gap: 0.8em; margin: 0; padding: 0.55em 0; border-bottom: 1px solid var(--line); }
 .hub-sg-rank { flex: none; width: 1.5em; color: var(--mute); font-size: max(12.5px, 0.85em); }
 .hub-sg-team { flex: 1; min-width: 0; }
 .hub-sg-team.is-me { color: var(--acc); }
 .hub-sg-nums { flex: none; color: var(--mute); font-size: max(12.5px, 0.85em); white-space: nowrap; }
-.hub-sg-nums abbr { text-decoration: none; border: 0; }
+.hub-sg-head abbr, .hub-me-stats abbr { text-decoration: none; border: 0; cursor: help; }
+/* Number columns: fixed widths so each heading's titles sit over its rows. */
+.hub-sg-cols { display: flex; color: var(--mute); font-weight: 400; letter-spacing: 0.1em; font-size: 12px; }
+.hub-sg-nums { display: flex; }
+.hub-sg-c { width: 46px; text-align: right; }
+.hub-sg-c.is-rec { width: 40px; }
+.hub-sg-c.is-diff { width: 48px; }
+.hub-sg-cols .hub-sg-c { margin-right: -0.1em; }
 
 /* Home before the host adds teams */
 .hub-setup-line { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 1em 0; }
