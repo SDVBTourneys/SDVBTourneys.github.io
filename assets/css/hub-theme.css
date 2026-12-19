@@ -53,12 +53,8 @@
 .hub-chip.is-warn { background: none; color: var(--acc); }
 .hub-chip.is-bad { background: none; color: #ff9b8f; }
 .hub-chip button { color: #fff; }
-.hub-live-dot { width: 0.5em; height: 0.5em; background: var(--acc); animation-name: hub-pulse-acc; }
-@keyframes hub-pulse-acc {
-  0% { box-shadow: 0 0 0 0 rgba(242, 166, 94, 0.6); }
-  70%, 100% { box-shadow: 0 0 0 0.45em rgba(242, 166, 94, 0); }
-}
-.hub-notice { background: none; border: 0; border-left: 1px solid var(--acc); border-radius: 0; padding: 0.25em 0 0.25em 0.9em; margin-bottom: 1.2em; }
+.hub-live-dot { width: 0.5em; height: 0.5em; }
+.hub-notice { background: none; border: 0; border-left: 1px solid var(--sys); border-radius: 0; padding: 0.25em 0 0.25em 0.9em; margin-bottom: 1.2em; }
 .hub-notice.is-error { background: none; border-left-color: #ff9b8f; }
 .hub-notice button { border: 0; background: none; text-decoration: underline; font-weight: 600; }
 
@@ -116,7 +112,7 @@
 .hub-court-row { line-height: 1.75; }
 .hub-court-row + .hub-court-row { color: var(--mute); }
 .hub-court-label { width: 3.6em; font-size: 0.7em; font-weight: 600; letter-spacing: 0.2em; color: var(--mute); }
-.hub-court-row:first-child .hub-court-label { color: var(--acc); }
+.hub-court-row:first-child .hub-court-label { color: var(--sys); }
 .hub-court-no { color: inherit; font-weight: 400; }
 .hub-court-teams { font-weight: 400; }
 .hub-court-row.is-mine .hub-court-teams { color: inherit; font-weight: 400; }
@@ -134,8 +130,9 @@
 .hub-games .hub-game {
   padding: 0.6em 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none;
 }
-.hub-games .hub-game.is-mine { border-color: var(--line); background: none; box-shadow: inset 1px 0 0 var(--acc); padding-left: 0.8em; }
-.hub-games .hub-game.is-mine .hub-game-no { color: var(--acc); }
+/* My team lists only your games, so no row accent: your name is orange. */
+.hub-games .hub-game.is-mine { border-color: var(--line); background: none; box-shadow: none; }
+.hub-games .hub-game-teams .hub-name.is-me, .hub-games .hub-game.is-final .hub-game-teams div:not(.is-win) .hub-name.is-me { color: var(--acc); }
 .hub-games .hub-game-no { color: var(--mute); font-weight: 400; }
 .hub-games .hub-game-teams .is-win { font-weight: 600; }
 .hub-games .hub-game.is-final .hub-game-teams div:not(.is-win):not(.hub-game-tags) { color: var(--mute); }
@@ -340,8 +337,6 @@
   70%, 100% { box-shadow: 0 0 0 0.45em rgba(111, 156, 255, 0); }
 }
 .hub-chip.is-warn, .hub .hub-tag.is-warn { color: var(--sys); }
-.hub-notice { border-left-color: var(--sys); }
-.hub-court-row:first-child .hub-court-label { color: var(--sys); }
 .hub-seg-thumb, .hub-chip-thumb,
 .hub-tabbar .hub-seg-thumb { background: var(--sys); }
 .hub .hub-panel > button.hub-btn[data-act="tab"] { border-bottom-color: var(--sys); }
@@ -366,7 +361,7 @@
    --------------------------------------------------------------------- */
 #hub-root.hub { font-size: 0.88rem; line-height: 1.45; }
 @media (max-width: 736px) { #hub-root.hub { font-size: 1.03rem; } }
-.hub .hub-tag, .hub-games .hub-game-tags .hub-tag { font-size: 0.74em; letter-spacing: 0.12em; }
+.hub .hub-tag, .hub-games .hub-game-tags .hub-tag { font-size: max(12px, 0.74em); letter-spacing: 0.08em; }
 .hub-table th, .hub-court-label, .hub-next h3, .hub-champ-label, .hub-tree-title, .hub-tree-head { font-size: 0.75em; }
 .hub-legend, .hub-change-team { font-size: 0.9em; }
 .hub-games .hub-why { font-size: 0.8em; max-width: 9em; }
@@ -803,3 +798,15 @@ html.hub-modal-open .hub-toast { visibility: hidden; }
 .hub-sl-when.is-now { color: var(--sys); }
 /* A bracket card's court, under the teams (muted, like other details). */
 .hub-tree-court { margin-top: 0.25em; font-size: max(12px, 0.75em); color: var(--mute); }
+
+/* Score pop-up: the saved score being replaced, in the app's voice. */
+.hub-modal .hub-entry-replace { margin: -0.4em 0 0.9em; color: var(--sys); font-size: 0.92em; }
+/* The Final under a phone's two-round bracket view. */
+.hub-tree-final { margin: 0.9em 0 0; padding-top: 0.6em; border-top: 1px solid var(--line); font-size: 0.95em; color: var(--mute); }
+.hub-tree-final b { color: #fff; font-weight: 600; }
+.hub-tree-final .hub-name { color: #fff; }
+.hub-tree-final .hub-name.is-me { color: var(--acc); }
+.hub-tree-final-label { margin-right: 0.5em; font-size: max(12px, 0.75em); font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--mute); }
+@media (min-width: 737px) { .hub-tree-final { display: none; } }
+/* Desktop: team names fit on one line in the all-pools table. */
+@media (min-width: 737px) { .hub-ap-team .hub-ap-line { display: inline; } .hub-ap-team .hub-ap-line + .hub-ap-line::before { content: " "; } }
