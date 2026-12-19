@@ -14,8 +14,8 @@
  * with the same record play each other (no rematches where possible). A
  * team that reaches 3 wins goes to the winners bracket, one that reaches 3
  * losses to the losers bracket, so it ends after at most 5 rounds with
- * exactly 8 and 8. Ranked by wins, then Buchholz (the total wins of the
- * teams you played), then point difference.
+ * exactly 8 and 8. Ranked by wins, then Buchholz (the wins minus losses of
+ * the teams you played), then point difference.
  *
  * Both brackets are single elimination.
  */
@@ -484,7 +484,10 @@
    * matches: [{ teamA, teamB, scoreA, scoreB }]; unplayed games have null scores.
    * opts.manualOrder: { teamId: n } settles ties the rules cannot (lower first).
    *
-   * Order: more wins, fewer losses, Buchholz (sum of your opponents' wins),
+   * Order: more wins, fewer losses, Buchholz (the sum of your opponents' wins
+   * minus losses: with 3 wins to advance and 3 losses to go out, teams play
+   * 3 to 5 games, so counting wins alone would favour teams whose opponents
+   * simply played more rounds),
    * point difference, then head-to-head when exactly two teams are tied and
    * have played, then the host's order. A tie still open after that is
    * reported (needsManual) only once every team's fate is settled, since it
@@ -506,7 +509,7 @@
     var rows = teamIds.map(function (id) {
       var r = st[id];
       r.diff = r.pf - r.pa;
-      r.buchholz = r.opponents.reduce(function (n, o) { return n + st[o].w; }, 0);
+      r.buchholz = r.opponents.reduce(function (n, o) { return n + st[o].w - st[o].l; }, 0);
       r.status = r.w >= SWISS.wins ? 'winners' : r.l >= SWISS.losses ? 'losers' : 'alive';
       r.tiebreak = null;
       return r;
