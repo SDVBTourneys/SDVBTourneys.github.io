@@ -258,7 +258,6 @@
 .hub-sg-cols { display: flex; color: var(--mute); font-weight: 400; letter-spacing: 0.1em; font-size: 12px; }
 .hub-sg-nums { display: flex; }
 .hub-sg-c { width: 46px; text-align: right; }
-.hub-sg-c.is-rec { width: 40px; }
 .hub-sg-c.is-diff { width: 48px; }
 .hub-sg-cols .hub-sg-c { margin-right: -0.1em; }
 
