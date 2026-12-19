@@ -1059,8 +1059,8 @@
     return '<div class="hub-game' + (mine ? ' is-mine' : '') + (scored ? ' is-final' : '') + (!why ? ' is-open' : '') + '" data-mid="' + esc(m.id) + '">' +
       '<div class="hub-game-no">' + esc(no) + '</div>' +
       '<div class="hub-game-teams">' +
-        '<div class="' + (winA ? 'is-win' : '') + '"><span class="hub-name">' + nameA + '</span><span class="hub-score">' + (scored ? gv.scoreA : '') + '</span></div>' +
-        '<div class="' + (winB ? 'is-win' : '') + '"><span class="hub-name">' + nameB + '</span><span class="hub-score">' + (scored ? gv.scoreB : '') + '</span></div>' +
+        '<div class="' + (winA ? 'is-win' : '') + '"><span class="hub-name' + (gv.teamA && gv.teamA === state.myTeam ? ' is-me' : '') + '">' + nameA + '</span><span class="hub-score">' + (scored ? gv.scoreA : '') + '</span></div>' +
+        '<div class="' + (winB ? 'is-win' : '') + '"><span class="hub-name' + (gv.teamB && gv.teamB === state.myTeam ? ' is-me' : '') + '">' + nameB + '</span><span class="hub-score">' + (scored ? gv.scoreB : '') + '</span></div>' +
         (tags ? '<div class="hub-game-tags">' + tags + '</div>' : '') +
       '</div><div class="hub-game-act">' + act + '</div></div>';
   }
@@ -1388,16 +1388,21 @@
       byKey[key].rows.push(r);
     });
     groups.sort(function (a, b) { return (b.w - a.w) || (a.l - b.l); });
-    var html = '<div class="hub-sg">';
+    // Buchholz Diff only matters once it can split teams on the same record;
+    // until then (after round 1 it's the same for everyone in a group) it's hidden.
+    var buch = groups.some(function (g) {
+      return g.rows.some(function (r) { return r.buchholz !== g.rows[0].buchholz; });
+    });
+    var html = '<div class="hub-sg' + (buch ? '' : ' no-buch') + '">';
     groups.forEach(function (g) {
       html += '<h4 class="hub-sg-head"><span>' + g.key + '</span><span class="hub-sg-cols">' +
-        '<span class="hub-sg-c"><abbr title="Buchholz Diff: the wins minus losses of every team you have played, added up">Buch.</abbr></span>' +
+        (buch ? '<span class="hub-sg-c"><abbr title="Buchholz Diff: the wins minus losses of every team you have played, added up">Buch.</abbr></span>' : '') +
         '<span class="hub-sg-c is-diff">Diff</span></span></h4><ol class="hub-sg-list">';
       g.rows.forEach(function (r) {
         var me = state.myTeam && r.teamId === state.myTeam;
         html += '<li class="hub-sg-row"><span class="hub-sg-rank">' + r.rank + '</span>' +
           '<span class="hub-sg-team' + (me ? ' is-me' : '') + '">' + esc(teamName(r.teamId)) + '</span>' +
-          '<span class="hub-sg-nums"><span class="hub-sg-c">' + signed(r.buchholz) + '</span><span class="hub-sg-c is-diff">' + signed(r.diff) + '</span></span></li>';
+          '<span class="hub-sg-nums">' + (buch ? '<span class="hub-sg-c">' + signed(r.buchholz) + '</span>' : '') + '<span class="hub-sg-c is-diff">' + signed(r.diff) + '</span></span></li>';
       });
       html += '</ol>';
     });
@@ -1619,7 +1624,31 @@
       });
       html += '</div></div>';
     });
-    return html + '</div></section>';
+    html += '</div>';
+    if (start + 1 < cols.length - 1) html += finalLine(cols[cols.length - 1][0][0]);
+    return html + '</section>';
+  }
+
+  // Phones show two rounds at a time; when the Final isn't one of them, one
+  // line under the bracket says who's in it, or who won.
+  function finalLine(tplGame) {
+    var g = null;
+    (D.bracketGames[tplGame.id.charAt(0) === 'W' ? 'winners' : 'losers'] || []).forEach(function (x) { if (x.id === tplGame.id) g = x; });
+    if (!g) return '';
+    var name = function (team, side) {
+      if (team) return '<span class="hub-name' + (team === state.myTeam ? ' is-me' : '') + '">' + esc(teamName(team)) + '</span>';
+      return side.winnerOf ? 'winner of ' + esc(gameShort(side.winnerOf)) : 'TBD';
+    };
+    var text;
+    if (g.scoreA !== null && g.scoreA !== undefined) {
+      var aWon = g.scoreA > g.scoreB;
+      text = '<b>' + name(aWon ? g.teamA : g.teamB, {}) + '</b> beat ' + name(aWon ? g.teamB : g.teamA, {}) + ' ' +
+        Math.max(g.scoreA, g.scoreB) + '\u2013' + Math.min(g.scoreA, g.scoreB);
+    } else {
+      var court = playoffCourt(g.id);
+      text = (court ? 'Court ' + court + ': ' : '') + name(g.teamA, tplGame.a) + ' vs ' + name(g.teamB, tplGame.b);
+    }
+    return '<p class="hub-tree-final"><span class="hub-tree-final-label">Final</span> ' + text + '</p>';
   }
 
   function gameShort(id) {
@@ -1786,9 +1815,10 @@
     var meA = !!state.myTeam && gv.teamA === state.myTeam, meB = !!state.myTeam && gv.teamB === state.myTeam;
     var you = '<span class="hub-sr"> (your team)</span>';
     ensureModal().innerHTML = '<div class="hub-modal-card' + (meA || meB ? ' is-mine' : '') + '" id="hub-entry">' +
-      '<button type="button" class="hub-modal-close" data-act="cancel" aria-label="Close"><span class="fa fa-times" aria-hidden="true"></span></button>' +
       '<h3 id="hub-modal-title">' + (gv.scoreA !== null ? 'Edit score' : 'Enter score') + '</h3>' +
       '<p class="hub-muted hub-modal-sub">' + esc(label) + '</p>' +
+      // A saved score is about to be replaced: say which one.
+      (gv.scoreA !== null ? '<p class="hub-entry-replace">Replacing the saved score, ' + gv.scoreA + '\u2013' + gv.scoreB + '.</p>' : '') +
       '<div class="hub-entry-scores">' +
         '<label><span class="hub-name' + (meA ? ' is-me' : '') + '">' + a + (meA ? you : '') + '</span><input id="hub-sa" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" value="' + esc(e.a) + '"></label>' +
         '<label><span class="hub-name' + (meB ? ' is-me' : '') + '">' + b + (meB ? you : '') + '</span><input id="hub-sb" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" value="' + esc(e.b) + '"></label>' +
