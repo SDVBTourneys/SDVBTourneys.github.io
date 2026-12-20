@@ -62,13 +62,6 @@
 .hub-tabs { display: flex; flex-wrap: wrap; gap: 0.4em; margin: 0 0 1em; }
 .hub-tab.is-active { background: #fff !important; color: #1b1f22 !important; border-color: #fff !important; }
 
-/* Unlock score entry (until this phone has the event code) */
-.hub-unlock { border: 1px dashed #6b757c; border-radius: 8px; padding: 0.7em 0.9em; margin-bottom: 1em; background: #20262a; }
-.hub-unlock-text { margin-bottom: 0.5em; }
-.hub-unlock-form { display: flex; gap: 0.5em; }
-.hub-unlock-form input[type="text"] { flex: 1; min-width: 0; height: 2.6em; background: #14181b; text-transform: uppercase; letter-spacing: 0.1em; }
-.hub-unlock .hub-entry-msg { margin: 0.5em 0 0; }
-
 /* Panels */
 .hub-panel { background: #242a2f; border: 1px solid #3d454b; border-radius: 8px; padding: 0.9em 1em; margin-bottom: 1em; }
 .hub-panel h3 { margin-bottom: 0.4em; }

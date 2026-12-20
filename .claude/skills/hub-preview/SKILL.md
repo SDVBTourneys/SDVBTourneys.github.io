@@ -74,7 +74,7 @@ slot) and `S1`–`S16` for Swiss. In captains scenarios, doubles teams are `CA1`
 | `--device "<name>"` | Another Playwright device, e.g. `"Pixel 7"` |
 | `--scale <n>` | Pixel density: 1 for a quick check you'll look at yourself, 2 for a screenshot a person will see. Phones default to their real density (3 for iPhone 13) |
 | `--full` | Whole page. The fixed tab bar then shows mid-page; prefer `--scroll` |
-| `--no-code` | No stored event code: shows the unlock prompt and locked games |
+| `--no-code` | No stored event code: the score pop-up then asks for the event code |
 | `--closed` | Score entry closed by the host |
 | `--wait <ms>` | Pause after each step (default 400) |
 | `--text` | Also print the page's text, handy for checking order and labels |

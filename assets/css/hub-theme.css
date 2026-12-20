@@ -58,16 +58,6 @@
 .hub-notice.is-error { background: none; border-left-color: #ff9b8f; }
 .hub-notice button { border: 0; background: none; text-decoration: underline; font-weight: 600; }
 
-/* Event code */
-.hub-unlock { border: 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); border-radius: 0; background: none; padding: 1em 0 1.1em; margin-bottom: 2.2em; }
-.hub-unlock-text strong { font-weight: 600; }
-.hub-unlock-form { align-items: flex-end; gap: 1em; }
-.hub-unlock-form input[type="text"] {
-  height: 2.4em; padding: 0; background: transparent; border: 0; border-bottom: 1px solid #fff; border-radius: 0;
-  letter-spacing: 0.2em; font-weight: 600;
-}
-.hub-unlock-form input[type="text"]:focus { border-bottom-color: var(--acc); box-shadow: inset 0 -1px 0 var(--acc); }
-
 /* Panels lose their boxes; space and lines do the grouping */
 .hub .hub-panel { background: none; border: 0; border-radius: 0; padding: 0; margin: 0 0 2.6em; }
 .hub-grid { gap: 0 3em; }
@@ -231,7 +221,6 @@
 .hub-ap-sub { display: block; margin-top: 0.35em; color: var(--mute); font-size: max(12px, 0.8em); line-height: 1.3; }
 .hub-ap-team { display: block; line-height: 1.2; color: #fff; overflow-wrap: anywhere; }
 .hub-ap-team.is-me, .hub-ap-team.is-me .hub-ap-amp { color: var(--acc); }
-.hub-ap-team.is-unranked:not(.is-me), .hub-ap-team.is-unranked:not(.is-me) .hub-ap-amp { color: var(--mute); }
 .hub-ap-line { display: block; }
 .hub-ap-amp { color: var(--mute); }
 .hub-ap-rec { display: block; margin-top: 0.25em; color: var(--mute); font-size: max(12px, 0.8em); white-space: nowrap; }
@@ -383,7 +372,6 @@
 .hub button.hub-seg-item { min-height: 44px; }
 .hub button.hub-chip-pool { min-height: 44px; }
 .hub-tabbar button.hub-seg-item { min-height: 50px; }
-.hub-unlock-form input[type="text"] { height: 44px; }
 @media (max-width: 736px) {
   .hub button.hub-tree-step { width: 44px; min-width: 44px; height: 44px; }
 }
@@ -802,11 +790,9 @@ html.hub-modal-open .hub-toast { visibility: hidden; }
 /* Score pop-up: the saved score being replaced, in the app's voice. */
 .hub-modal .hub-entry-replace { margin: -0.4em 0 0.9em; color: var(--sys); font-size: 0.92em; }
 /* The Final under a phone's two-round bracket view. */
-.hub-tree-final { margin: 0.9em 0 0; padding-top: 0.6em; border-top: 1px solid var(--line); font-size: 0.95em; color: var(--mute); }
-.hub-tree-final b { color: #fff; font-weight: 600; }
-.hub-tree-final .hub-name { color: #fff; }
-.hub-tree-final .hub-name.is-me { color: var(--acc); }
-.hub-tree-final-label { margin-right: 0.5em; font-size: max(12px, 0.75em); font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--mute); }
+/* The Final under the bracket on phones: one game card, lined up under the
+   right-hand round so it reads as the next step. */
+.hub-tree-final { width: calc((100% - 1.2em) / 2); margin: 0.3em 0 0 auto; }
 @media (min-width: 737px) { .hub-tree-final { display: none; } }
 /* Desktop: team names fit on one line in the all-pools table. */
 @media (min-width: 737px) { .hub-ap-team .hub-ap-line { display: inline; } .hub-ap-team .hub-ap-line + .hub-ap-line::before { content: " "; } }
