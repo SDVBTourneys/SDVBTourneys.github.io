@@ -460,8 +460,10 @@
   // ------------------------------------------------------------------ views
 
   // How ties were broken: one note per tied group under the table, with the
-  // numbers, once the standings are final. Before that they are
-  // provisional, so no notes.
+  // numbers. Once the pool is done there is a note for every tie. During
+  // pool play the order is provisional, so a tie gets a note ("for now")
+  // only when the rules put it in a different order than DIFF, which is
+  // when the table would otherwise look wrong.
   function tieName(id) {
     return '<span class="hub-tie-name' + (isMe(id) ? ' is-me' : '') + '">' + esc(teamName(id)) + '</span>';
   }
@@ -476,8 +478,10 @@
     }
     return null;
   }
-  // How a group the earlier numbers left level was ordered.
-  function settledBy(rows, games) {
+  // How a group the earlier numbers left level was ordered. live: the pool
+  // is still being played, so a tie the rules can't split yet isn't the
+  // host's to decide yet.
+  function settledBy(rows, games, live) {
     var ids = rows.map(function (r) { return r.teamId; });
     var how = rows[0].tiebreak;
     if (how === 'head-to-head' && ids.length === 2) {
@@ -486,7 +490,9 @@
       return tieName(ids[0]) + ' beat ' + tieName(ids[1]) + (m ? ' ' + hi + '\u2013' + lo : '') + '.';
     }
     if (how === 'manual') return 'Host decided: ' + ids.map(tieName).join(', then ') + '.';
-    if (how === 'unresolved') return listNames(ids) + ' still tied. Host decides.';
+    if (how === 'unresolved') {
+      return live ? listNames(ids) + ' still level, so DIFF orders them for now.' : listNames(ids) + ' still tied. Host decides.';
+    }
     return listNames(ids) + ': point diff in their games.';
   }
   function runs(rows, key) {
@@ -500,25 +506,33 @@
 
   function poolTieNotes(p) {
     var st = D.standings[p];
-    if (!st.complete) return '';
+    if (!poolStarted(p)) return '';
+    var live = !st.complete;
     var games = D.poolMatches[p];
     var html = '';
     runs(st.rows, function (r) { return r.w + '-' + r.l; }).forEach(function (grp) {
       if (grp.length < 2) return;
-      var text = 'Tie at ' + record(grp[0]) + '. ';
+      if (live && byDiff(grp)) return;
+      var text = live ? 'Tied at ' + record(grp[0]) + ' for now. ' : 'Tie at ' + record(grp[0]) + '. ';
       if (grp.length === 2 || grp[0].tiePoints === null) {
-        text += settledBy(grp, games);
+        text += settledBy(grp, games, live);
       } else {
         text += 'Point diff in their games: ' +
           grp.map(function (r) { return tieName(r.teamId) + ' ' + signed(r.tiePoints); }).join(', ') + '.';
         runs(grp, function (r) { return r.tiePoints; }).forEach(function (sub) {
           if (sub.length < 2) return;
-          text += ' ' + settledBy(sub, games);
+          text += ' ' + settledBy(sub, games, live);
         });
       }
       html += '<p class="hub-legend hub-tie">' + text + '</p>';
     });
     return html;
+  }
+
+  // True when the rows are already in DIFF order (best first).
+  function byDiff(rows) {
+    for (var i = 1; i < rows.length; i++) if (rows[i].diff > rows[i - 1].diff) return false;
+    return true;
   }
 
   function swissTieNotes() {
