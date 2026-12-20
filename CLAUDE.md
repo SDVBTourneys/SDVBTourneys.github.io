@@ -61,7 +61,8 @@ secrets, personal details or real event codes in it.
 - Your team is shown by an orange name only, not by highlighting the row.
 - Bold means the winner. Muted `--mute` text is for secondary details.
 - Tap targets are at least 44px tall.
-- Show tiebreak notes only once they're final, not during pool play.
+- Tiebreak notes: once a pool is done, one for every tie. During pool play,
+  only for a tie the rules order differently from DIFF, worded "for now".
 
 ## Template quirks
 - `main.css` forces `color: #fff !important` on buttons. Overriding it
