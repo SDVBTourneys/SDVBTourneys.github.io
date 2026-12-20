@@ -98,8 +98,14 @@ body.is-host #admin { background: none; box-shadow: none; }
   border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none;
 }
 #admin .hub-tabs::-webkit-scrollbar { display: none; }
-/* When tabs run off the right edge, fade them out there as a hint to swipe */
-#admin .hub-tabs.is-cut { -webkit-mask-image: linear-gradient(to right, #000 85%, transparent); mask-image: linear-gradient(to right, #000 85%, transparent); }
+/* When tabs run off an edge, fade them out there as a hint to swipe */
+#admin .hub-tabs { --fade-l: #000; --fade-r: #000; }
+#admin .hub-tabs.is-cut-l { --fade-l: transparent; }
+#admin .hub-tabs.is-cut-r { --fade-r: transparent; }
+#admin .hub-tabs.is-cut-l, #admin .hub-tabs.is-cut-r {
+  -webkit-mask-image: linear-gradient(to right, var(--fade-l), #000 3em, #000 calc(100% - 3em), var(--fade-r));
+  mask-image: linear-gradient(to right, var(--fade-l), #000 3em, #000 calc(100% - 3em), var(--fade-r));
+}
 #admin .hub-tabs button.hub-tab {
   flex: none; padding: 0; white-space: nowrap; color: var(--mute) !important;
   border: 0 !important; background: none !important;
@@ -225,3 +231,38 @@ body.is-host #admin { background: none; box-shadow: none; }
 #admin .adm-board-hd small { font-size: 0.8em; }
 #admin .adm-board-c { min-height: 2.2em; padding: 0.4em 0; border-bottom: 1px solid var(--line); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #admin .adm-board-c.is-next { border-bottom: 1px dashed var(--sys); color: var(--sys); }
+
+/* ---- Finalize: seeds as numbered lists, one team per line */
+#admin h4.adm-seeds-title {
+  margin: 1.6em 0 0; padding-bottom: 0.4em; border-bottom: 1px solid #fff;
+  font-size: 0.75em; font-weight: 600; letter-spacing: 0.2em; text-transform: uppercase; color: #fff;
+}
+#admin ol.adm-seeds { list-style: none; margin: 0 0 1.4em; padding: 0; counter-reset: seed; }
+#admin ol.adm-seeds li { counter-increment: seed; display: flex; align-items: baseline; gap: 0.8em; padding: 0.5em 0; border-bottom: 1px solid var(--line); }
+#admin ol.adm-seeds li::before { content: counter(seed); flex: none; width: 1.4em; color: var(--mute); font-variant-numeric: tabular-nums; }
+#admin ol.adm-seeds.is-games li::before { display: none; }
+#admin .adm-seed-name { flex: 1; min-width: 0; }
+#admin .adm-seed-info { flex: none; color: var(--mute); font-size: 0.9em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* ---- Score entry: three choices, one picked, saved on tap */
+#admin .adm-choice { display: flex; flex-direction: column; margin: 0 0 0.6em; }
+#admin button.adm-choice-opt {
+  display: flex; align-items: flex-start; gap: 0.9em; width: 100%; min-height: 44px; height: auto; padding: 0.75em 0;
+  border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; box-shadow: none;
+  text-align: left; text-transform: none; letter-spacing: 0; white-space: normal; line-height: 1.4; font-weight: 400;
+  color: #fff !important; cursor: pointer;
+}
+#admin button.adm-choice-opt:hover { background: none; text-decoration: none; }
+#admin button.adm-choice-opt:disabled { cursor: default; opacity: 1; }
+#admin .adm-choice-dot {
+  flex: none; width: 1.1em; height: 1.1em; margin-top: 0.2em; border: 1px solid var(--line-strong); border-radius: 50%;
+}
+#admin .adm-choice-opt[aria-checked="true"] .adm-choice-dot { border-color: var(--sys); box-shadow: inset 0 0 0 0.25em #1b1f22, inset 0 0 0 1em var(--sys); }
+#admin .adm-choice-text { display: flex; flex-direction: column; min-width: 0; }
+#admin .adm-choice-label { font-weight: 600; }
+#admin .adm-choice-desc { color: var(--mute); font-size: 0.9em; }
+#admin .adm-choice-opt:focus-visible { outline: 2px solid var(--sys); outline-offset: 2px; }
+#admin .adm-choice-note { margin: 0; }
+
+/* ---- Manage tournaments: a heading that sets New and Delete apart */
+#admin h3.adm-section { margin: 3.4em 0 1.4em; padding: 0; border: 0; color: var(--mute); }

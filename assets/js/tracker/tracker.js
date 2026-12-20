@@ -40,7 +40,6 @@
     bracketStart: {},
     showAllLeft: {},
     askTeam: false,
-    unlock: { code: '', busy: false, message: '', bad: false },
     notices: [],
     queue: [],
     updatedAt: null,
@@ -214,8 +213,7 @@
   }
 
   function afterData(changed) {
-    var typing = document.activeElement && document.activeElement.id === 'hub-unlock-code';
-    if (state.entry || typing) {
+    if (state.entry) {
       // Don't rebuild the page under someone who is typing a score or code.
       state.deferred = true;
       updateChip();
@@ -349,7 +347,7 @@
         return { status: 'ok' };
       }
       var msg = (r && r.error === 'no_event_code') ? NO_CODE_MSG : ((r && r.message) || 'The score was not accepted.');
-      if (r && r.error === 'bad_code') { lsDel(KEYS.code); state.unlock.message = ''; }
+      if (r && r.error === 'bad_code') lsDel(KEYS.code);
       return { status: 'rejected', message: msg, code: r && r.error };
     }, function (err) {
       return { status: err.network ? 'network' : 'server', message: 'Server error. Please try again.' };
@@ -794,8 +792,7 @@
   // On Home the event code box comes after your next game: the code is only
   // needed to enter a score, and the score pop-up asks for it too.
   function nextGameCard() {
-    var card = nextGameCore();
-    return state.view === 'home' ? card + unlockPanel() : card;
+    return nextGameCore();
   }
 
   function nextGameCore() {
@@ -858,21 +855,6 @@
       (why ? '' : '<button type="button" class="hub-btn hub-btn-score" data-act="open" data-id="' + esc(gv.id) + '" aria-label="Enter score: vs ' + esc(teamName(opp)) + '">Score</button>') +
       '</div></div>';
     return html;
-  }
-
-  // Shown until this phone has a working event code.
-  function unlockPanel() {
-    var t = state.tournament;
-    if (lsGet(KEYS.code) || t.locked || !t.entry_open) return '';
-    var u = state.unlock;
-    return '<div class="hub-unlock"><div class="hub-unlock-text"><span class="fa fa-lock" aria-hidden="true"></span> ' +
-      '<strong>Playing today?</strong> Enter the event code once to report scores from this phone.</div>' +
-      '<div class="hub-unlock-form"><input id="hub-unlock-code" type="text" autocomplete="off" autocapitalize="characters" ' +
-      'placeholder="Event code" aria-label="Event code" value="' + esc(u.code) + '">' +
-      '<button type="button" class="hub-btn hub-btn-score" data-act="unlock"' + (u.busy ? ' disabled' : '') + '>' +
-      (u.busy ? 'Checking…' : 'Unlock') + '</button></div>' +
-      (u.message ? '<div class="hub-entry-msg ' + (u.bad ? 'is-bad' : 'is-good') + '">' + esc(u.message) + '</div>' : '') +
-      '</div>';
   }
 
   // ------------------------------------------------------------ your team
@@ -1071,7 +1053,7 @@
         var c = started[p] ? cut : '';
         if (!r) { html += '<td' + c + '></td>'; return; }
         var me = state.myTeam && isMe(r.teamId);
-        html += '<td' + c + '><span class="hub-ap-team' + (me ? ' is-me' : '') + (anyStarted && !started[p] ? ' is-unranked' : '') + '">' + (POOLS.length > 2 ? stackedName(r.teamId) : esc(teamName(r.teamId))) + '</span>' +
+        html += '<td' + c + '><span class="hub-ap-team' + (me ? ' is-me' : '') + '">' + (POOLS.length > 2 ? stackedName(r.teamId) : esc(teamName(r.teamId))) + '</span>' +
           (started[p] ? '<span class="hub-ap-rec">' + record(r) + ' · ' + signed(r.diff) + '</span>' : '') + '</td>';
       });
       html += '</tr>';
@@ -1818,7 +1800,8 @@
       '<div class="hub-tree-feed">' + esc(feed) + '</div></div>';
   }
 
-  function treeCard(tplGame) {
+  // head: the label at the top of the card (default: the game's short name).
+  function treeCard(tplGame, head) {
     var g = null;
     (D.bracketGames[kindOf(tplGame.id)] || []).forEach(function (x) { if (x.id === tplGame.id) g = x; });
     var row = D.bracketRow[tplGame.id];
@@ -1836,7 +1819,7 @@
       ? ' data-act="open" data-id="' + esc(row.id) + '" role="button" tabindex="0" aria-label="' + (scored ? 'Edit score: ' : 'Enter score: ') + esc(gameTitle(g.id)) + '"'
       : '';
     return '<div class="hub-tree-card' + (mine ? ' is-mine' : '') + (can ? ' is-open' : '') + (row && row.pending ? ' is-pending' : '') + '"' + (row ? ' data-mid="' + esc(row.id) + '"' : '') + attrs + '>' +
-      '<div class="hub-tree-head"><span>' + esc(gameShort(g.id)) + '</span>' + mark + '</div>' +
+      '<div class="hub-tree-head"><span>' + esc(head || gameShort(g.id)) + '</span>' + mark + '</div>' +
       treeSide(g.teamA, tplGame.a, g.scoreA, scored && g.scoreA > g.scoreB) +
       treeSide(g.teamB, tplGame.b, g.scoreB, scored && g.scoreB > g.scoreA) +
       // Where it's played, until it has a score.
@@ -1878,26 +1861,22 @@
     return html + '</section>';
   }
 
-  // Phones show two rounds at a time; when the Final isn't one of them, one
-  // line under the bracket says who's in it, or who won.
+  // Phones show two rounds at a time; when the Final isn't one of them, its
+  // card sits under the bracket, below the last round shown, drawn like any
+  // other game: dashed until its teams are known, then tappable to score.
   function finalLine(tplGame) {
     var g = null;
     (D.bracketGames[kindOf(tplGame.id)] || []).forEach(function (x) { if (x.id === tplGame.id) g = x; });
     if (!g) return '';
-    var name = function (team, side) {
-      if (team) return '<span class="hub-name' + (isMe(team) ? ' is-me' : '') + '">' + esc(teamName(team)) + '</span>';
-      return side.winnerOf ? 'winner of ' + esc(gameShort(side.winnerOf)) : 'TBD';
-    };
-    var text;
-    if (g.scoreA !== null && g.scoreA !== undefined) {
-      var aWon = g.scoreA > g.scoreB;
-      text = '<b>' + name(aWon ? g.teamA : g.teamB, {}) + '</b> beat ' + name(aWon ? g.teamB : g.teamA, {}) + ' ' +
-        Math.max(g.scoreA, g.scoreB) + '\u2013' + Math.min(g.scoreA, g.scoreB);
-    } else {
+    var card;
+    if (!g.teamA && !g.teamB && tplGame.a.winnerOf && tplGame.b.winnerOf) {
       var court = playoffCourt(g.id);
-      text = (court ? 'Court ' + court + ': ' : '') + name(g.teamA, tplGame.a) + ' vs ' + name(g.teamB, tplGame.b);
+      card = futureCard('Final', 'Winners of ' + gameShort(tplGame.a.winnerOf) + ' and ' + gameShort(tplGame.b.winnerOf) +
+        (court ? ' · Court ' + court : ''));
+    } else {
+      card = treeCard(tplGame, 'Final');
     }
-    return '<p class="hub-tree-final"><span class="hub-tree-final-label">Final</span> ' + text + '</p>';
+    return '<div class="hub-tree-final">' + card + '</div>';
   }
 
   function gameShort(id) {
@@ -2251,52 +2230,8 @@
 
   // ----------------------------------------------------------- event code
 
-  /**
-   * Check a code without saving anything: send an impossible score (-1 to -1)
-   * for a real game. The server checks the code before the score, so a wrong
-   * code comes back as 'bad_code' and a right one fails later, on the score.
-   * Nothing is ever written. Wrong codes count toward the same throttle.
-   */
   var CODE_HINT = 'Check the code with the host.';
   var NO_CODE_MSG = 'Score entry isn\'t set up yet: the host hasn\'t set an event code for this tournament. Let the host know.';
-
-  function checkCode(code) {
-    var m = state.matches[0];
-    if (!m) return Promise.resolve({ ok: true });
-    return api('/rest/v1/rpc/submit_score', {
-      method: 'POST',
-      body: { p_match_id: m.id, p_score_a: -1, p_score_b: -1, p_event_code: code, p_forfeit: false, p_entered_by: null }
-    }).then(function (r) {
-      var err = r && r.error;
-      if (err === 'no_event_code') return { ok: false, message: NO_CODE_MSG };
-      if (err === 'bad_code') return { ok: false, message: r.message + ' ' + CODE_HINT };
-      if (err === 'too_many_attempts') return { ok: false, message: r.message };
-      return { ok: true };
-    }, function () {
-      return { ok: false, message: 'Cannot reach the server. Try again in a moment.' };
-    });
-  }
-
-  function unlock() {
-    var u = state.unlock;
-    var code = u.code.trim();
-    if (!code || u.busy) return;
-    u.busy = true;
-    u.message = '';
-    render();
-    checkCode(code).then(function (res) {
-      u.busy = false;
-      if (res.ok) {
-        lsSet(KEYS.code, code);
-        u.code = '';
-        notice('Score entry is unlocked on this phone.', false);
-      } else {
-        u.message = res.message;
-        u.bad = true;
-      }
-      render();
-    });
-  }
 
   // A link like https://site/?code=ABC123#hub (from the host's QR code)
   // stores the code on this phone, then removes it from the address bar.
@@ -2378,7 +2313,7 @@
         : '<p>No tournament is active right now. Check back soon!</p>');
       return;
     }
-    html += navHtml() + (state.view === 'home' ? '' : unlockPanel());
+    html += navHtml();
     var dir = state.anim.view;
     html += '<div class="hub-view' + (dir ? (dir > 0 ? ' is-enter-next' : ' is-enter-prev') : '') + '">';
     // A view left over from a tournament of the other format.
@@ -2684,8 +2619,6 @@
     } else if (act === 'results-sort') {
       lsSet(KEYS.sort, btn.getAttribute('data-sort') === 'team' ? 'team' : 'order');
       render();
-    } else if (act === 'unlock') {
-      unlock();
     } else if (act === 'bracket-step') {
       var kind = btn.getAttribute('data-kind');
       var dir = parseInt(btn.getAttribute('data-dir'), 10);
@@ -2718,7 +2651,6 @@
 
   function onInput(ev) {
     var id = ev.target.id;
-    if (id === 'hub-unlock-code') { state.unlock.code = ev.target.value; state.unlock.message = ''; return; }
     var e = state.entry;
     if (!e) return;
     if (id === 'hub-sa') e.a = ev.target.value;
@@ -2743,7 +2675,6 @@
       return;
     }
     if (ev.key !== 'Enter') return;
-    if (ev.target.id === 'hub-unlock-code') { ev.preventDefault(); unlock(); return; }
     if (state.entry && /^hub-(sa|sb|code)$/.test(ev.target.id)) {
       ev.preventDefault();
       saveEntry();

@@ -18,6 +18,8 @@
   var S = {
     session: null,
     booting: true,
+    entryBusy: null,  // score entry mode being saved
+    entrySaved: null, // score entry mode just saved, for the "Saved" note
     tournaments: [],
     tid: null,
     tournament: null,
@@ -215,6 +217,7 @@
   /** Run an action, report the outcome, reload, redraw. */
   function act(fn, okMessage) {
     S.flash = null;
+    if (!S.entryBusy) S.entrySaved = null;
     return Promise.resolve().then(fn).then(function () {
       if (okMessage) flash(okMessage, false);
       return loadAll();
@@ -324,6 +327,7 @@
   function overviewView() {
     var t = S.tournament;
     var html = '';
+    var deleteHtml = '';
     if (t) {
       var stage = isSwiss() ? 'swiss' : 'pool';
       var poolGames = S.matches.filter(function (m) { return m.stage === stage; });
@@ -341,6 +345,8 @@
       if (!t.is_current) html += '<button type="button" data-act="make-current">Show this tournament on the site</button>';
       html += '</div>';
 
+      html += entryPanel(t);
+
       html += '<div class="hub-panel"><h3>Settings</h3>' +
         '<label>Name<input id="set-name" type="text" value="' + esc(t.name) + '"></label>' +
         '<label>Date<input id="set-date" type="text" placeholder="YYYY-MM-DD (leave blank if TBD)" value="' + esc(t.event_date || '') + '"></label>' +
@@ -348,8 +354,6 @@
           opt('setup', 'Setting up', t.status === 'setup') + opt('pool_play', isSwiss() ? 'Swiss rounds' : 'Pool play', t.status === 'pool_play') +
           opt('playoffs', 'Playoffs', t.status === 'playoffs') + opt('complete', 'Complete', t.status === 'complete') +
         '</select></label>' +
-        '<div class="hub-toggles">' + toggle('set-entry', t.entry_open, 'Players can enter scores') +
-        toggle('set-locked', t.locked, 'Lock the tournament (read-only for everyone)') + '</div>' +
         '<button type="button" class="hub-primary" data-act="save-settings">Save settings</button></div>';
 
       html += '<div class="hub-panel"><h3>Event code</h3>' +
@@ -361,12 +365,14 @@
 
       html += qrPanel();
 
-      html += '<div class="hub-panel"><h3>Delete tournament</h3>' +
+      // Delete goes last, under Manage tournaments, away from the day-of controls.
+      deleteHtml = '<div class="hub-panel"><h3>Delete tournament</h3>' +
         '<p class="hub-muted">Deletes "' + esc(t.name) + '" for good: its teams, games, scores and event code. This cannot be undone.' +
         (t.is_current ? ' It is the tournament shown on the site, so the Tournament Hub will show "No tournament is active" until you show another one.' : '') +
         '</p>' +
         confirmOr('tournament-delete', 'Delete this tournament', 'This permanently deletes "' + t.name + '" and everything in it.', true) +
         '</div>';
+      html += '<h3 class="adm-section">Manage tournaments</h3>';
     } else {
       html += '<div class="hub-panel"><p>There is no tournament yet. Create one below.</p></div>';
     }
@@ -381,7 +387,34 @@
       '<input id="new-code" type="text" autocomplete="off" placeholder="Event code (at least 6 characters; you can set it later)" style="margin-bottom:0.6em">' +
       '<div class="hub-toggles">' + toggle('new-test-teams', false, 'Fill it with test teams (20 for pools, 16 for Swiss, 16 players for Draw & Captains), for testing') + '</div>' +
       '<button type="button" data-act="new-tournament">Create tournament</button></div>';
-    return html;
+    return html + deleteHtml;
+  }
+
+  // Score entry: one choice instead of two switches, saved as soon as it's
+  // picked. Open and Closed differ only for players; Final also changes the
+  // hub's heading to "Final results". The host can fix scores in Games in
+  // every mode.
+  var ENTRY_MODES = [
+    ['open', 'Open', 'Players enter scores with the event code.'],
+    ['closed', 'Closed', 'Players tell you their scores and you enter them in Games.'],
+    ['final', 'Final', 'The hub shows "Final results" and nobody else can enter scores. You can still fix them in Games.']
+  ];
+
+  function entryMode(t) { return t.locked ? 'final' : t.entry_open ? 'open' : 'closed'; }
+
+  function entryPanel(t) {
+    var cur = S.entryBusy || entryMode(t);
+    var html = '<div class="hub-panel"><h3>Score entry</h3><div class="adm-choice" role="radiogroup" aria-label="Score entry">';
+    ENTRY_MODES.forEach(function (m) {
+      html += '<button type="button" class="adm-choice-opt" role="radio" aria-checked="' + (cur === m[0] ? 'true' : 'false') + '"' +
+        ' data-act="entry-mode" data-mode="' + m[0] + '"' + (S.entryBusy ? ' disabled' : '') + '>' +
+        '<span class="adm-choice-dot" aria-hidden="true"></span><span class="adm-choice-text"><span class="adm-choice-label">' + m[1] + '</span>' +
+        '<span class="adm-choice-desc">' + esc(m[2]) + '</span></span></button>';
+    });
+    html += '</div>';
+    if (S.entryBusy) html += '<p class="hub-muted adm-choice-note" aria-live="polite">Saving…</p>';
+    else if (S.entrySaved) html += '<p class="hub-ok adm-choice-note" aria-live="polite">Saved. Score entry is ' + S.entrySaved + '.</p>';
+    return html + '</div>';
   }
 
   function noCodeWarning() {
@@ -911,18 +944,38 @@
         (sw.currentRound ? ' (now on round ' + sw.currentRound + ')' : '') + '.</p></div>';
     }
     if (ties.length) return html + '<p>Not ready yet: a tie above needs your decision. It only sets seeds; who is in which bracket is already settled.</p></div>';
-    var list = function (ids) {
-      return ids.map(function (id, i) {
-        var r = sw.standings.rows.filter(function (x) { return x.teamId === id; })[0];
-        return (i + 1) + '. ' + esc(teamName(id)) + ' (' + r.w + '–' + r.l + ')';
-      }).join(' · ');
+    var swissInfo = function (id) {
+      var r = sw.standings.rows.filter(function (x) { return x.teamId === id; })[0];
+      return r ? r.w + '–' + r.l + ' · ' + signed(r.diff) : '';
     };
     return html + '<p>Every team is placed. Seeds (by record, then Buchholz, then point difference):</p>' +
-      '<p><strong>Winners bracket:</strong> ' + list(D.seeds.winnersSeeds) + '</p>' +
-      '<p><strong>Losers bracket:</strong> ' + list(D.seeds.losersSeeds) + '</p>' +
+      seedList('Winners bracket', D.seeds.winnersSeeds, swissInfo) +
+      seedList('Losers bracket', D.seeds.losersSeeds, swissInfo) +
       '<p class="hub-muted">First round: 1 v 8, 4 v 5, 2 v 7, 3 v 6, swapped where needed so teams that already played don\'t meet again.</p>' +
       confirmOr('finalize', 'Finalize the Swiss rounds and create the brackets', 'Swiss scores will be frozen for players.') + '</div>';
   }
+
+  // One bracket's seeds as a numbered list, one team per line, with where
+  // the team finished in muted text so the host can check it at a glance.
+  function seedList(title, ids, info) {
+    return '<h4 class="adm-seeds-title">' + esc(title) + '</h4><ol class="adm-seeds">' + ids.map(function (id) {
+      return '<li><span class="adm-seed-name">' + esc(teamName(id)) + '</span><span class="adm-seed-info">' + esc(info(id)) + '</span></li>';
+    }).join('') + '</ol>';
+  }
+
+  // "A1 · 3–1 · +12": pool and place, record, point difference.
+  function poolInfo(id) {
+    var out = '';
+    POOLS.forEach(function (p) {
+      var rows = (D.standings[p] && D.standings[p].rows) || [];
+      rows.forEach(function (r, i) {
+        if (r.teamId === id) out = p + (i + 1) + ' · ' + r.w + '–' + r.l + ' · ' + signed(r.diff);
+      });
+    });
+    return out;
+  }
+
+  function signed(n) { return n > 0 ? '+' + n : n < 0 ? '\u2212' + (-n) : '0'; }
 
   // ---- Ties and finalize
 
@@ -987,14 +1040,18 @@
         html += '<p>Not ready yet:</p><ul>' + open.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>';
       } else if (D.seeds && D.seeds.ready && isCaptains()) {
         var sd = D.seeds.winnersSeeds;
-        var vs = function (x, y) { return esc(teamName(sd[x])) + ' v ' + esc(teamName(sd[y])); };
+        var qf = function (label, x, y) {
+          return '<li><span class="adm-seed-name">' + esc(teamName(sd[x])) + ' v ' + esc(teamName(sd[y])) + '</span>' +
+            '<span class="adm-seed-info">' + label + '</span></li>';
+        };
         html += '<p>Both pools are complete and every tie is settled. All 8 teams play one bracket:</p>' +
-          '<p><strong>Quarterfinals:</strong> A1 v B4: ' + vs(0, 7) + ' · B2 v A3: ' + vs(3, 4) + ' · B1 v A4: ' + vs(1, 6) + ' · A2 v B3: ' + vs(2, 5) + '</p>' +
+          '<h4 class="adm-seeds-title">Quarterfinals</h4><ol class="adm-seeds is-games">' +
+          qf('A1 v B4', 0, 7) + qf('B2 v A3', 3, 4) + qf('B1 v A4', 1, 6) + qf('A2 v B3', 2, 5) + '</ol>' +
           confirmOr('finalize', 'Finalize pools and create the bracket', 'Pool scores will be frozen for players.');
       } else if (D.seeds && D.seeds.ready) {
-        html += '<p>All pools are complete and every tie is settled. Seeds:</p>' +
-          '<p><strong>Winners bracket:</strong> ' + D.seeds.winnersSeeds.map(function (id, i) { return (i + 1) + '. ' + esc(teamName(id)); }).join(' · ') + '</p>' +
-          '<p><strong>Losers bracket:</strong> ' + D.seeds.losersSeeds.map(function (id, i) { return (i + 1) + '. ' + esc(teamName(id)); }).join(' · ') + '</p>' +
+        html += '<p>All pools are complete and every tie is settled.</p>' +
+          seedList('Winners bracket', D.seeds.winnersSeeds, poolInfo) +
+          seedList('Losers bracket', D.seeds.losersSeeds, poolInfo) +
           confirmOr('finalize', 'Finalize pools and create the brackets', 'Pool scores will be frozen for players.');
       }
     }
@@ -1042,12 +1099,15 @@
   }
 
   // Tab rows scroll sideways on phones: bring the open tab into view, and
-  // fade the right edge while more tabs are hidden there.
+  // fade each edge while more tabs are hidden past it.
   function fitTabs() {
     Array.prototype.forEach.call(root.querySelectorAll('.hub-tabs'), function (row) {
       var on = row.querySelector('.is-active');
       if (on && on.offsetLeft + on.offsetWidth > row.clientWidth) row.scrollLeft = on.offsetLeft + on.offsetWidth - row.clientWidth + 16;
-      var mark = function () { row.classList.toggle('is-cut', row.scrollLeft + row.clientWidth < row.scrollWidth - 2); };
+      var mark = function () {
+        row.classList.toggle('is-cut-l', row.scrollLeft > 2);
+        row.classList.toggle('is-cut-r', row.scrollLeft + row.clientWidth < row.scrollWidth - 2);
+      };
       mark();
       row.addEventListener('scroll', mark, { passive: true });
     });
@@ -1242,6 +1302,18 @@
             .then(function () { return request('/rest/v1/tournaments?id=eq.' + tid, 'PATCH', { is_current: true }); });
         }, 'This tournament is now the one shown on the site.');
         break;
+      case 'entry-mode': {
+        var mode = btn.getAttribute('data-mode');
+        if (!S.tournament || S.entryBusy || mode === entryMode(S.tournament)) break;
+        S.entryBusy = mode;
+        S.entrySaved = null;
+        render();
+        act(function () {
+          return request('/rest/v1/tournaments?id=eq.' + tid, 'PATCH', { entry_open: mode === 'open', locked: mode === 'final' })
+            .then(function () { S.entrySaved = mode; }, function (e) { S.entryBusy = null; throw e; });
+        }).then(function () { S.entryBusy = null; render(); });
+        break;
+      }
       case 'save-settings': {
         var name = val('set-name').trim();
         var date = val('set-date').trim();
@@ -1249,8 +1321,7 @@
         if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) { flash('Use the date format YYYY-MM-DD, or leave it blank.', true); render(); break; }
         act(function () {
           return request('/rest/v1/tournaments?id=eq.' + tid, 'PATCH', {
-            name: name, event_date: date || null, status: val('set-status'),
-            entry_open: isOn('set-entry'), locked: isOn('set-locked')
+            name: name, event_date: date || null, status: val('set-status')
           });
         }, 'Settings saved.');
         break;
