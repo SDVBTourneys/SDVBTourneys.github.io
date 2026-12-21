@@ -853,14 +853,12 @@ html.hub-modal-open .hub-toast { visibility: hidden; }
 .hub-road-line.is-home { margin: 0.7em 0 0; font-size: 0.85em; color: var(--mute); }
 .hub-road-line.is-fresh { animation: hub-fresh-acc 1.6s ease-out; }
 /* Arriving from Every way in on Home or My team: your road flashes orange
-   twice (after the scroll settles), then fades back to plain. */
+   once (after the scroll settles), then fades back to plain. */
 .hub-road { scroll-margin-top: 4.5em; border-radius: 2px; }
-.hub-road.is-arrived { animation: hub-arrive-acc 2s ease-out 0.35s; }
+.hub-road.is-arrived { animation: hub-arrive-acc 1.8s ease-out 0.35s; }
 @keyframes hub-arrive-acc {
   0%, 100% { background-color: transparent; box-shadow: 0 0 0 0.6em transparent; }
-  12%, 30% { background-color: rgba(242, 166, 94, 0.26); box-shadow: 0 0 0 0.6em rgba(242, 166, 94, 0.26); }
-  45% { background-color: transparent; box-shadow: 0 0 0 0.6em transparent; }
-  57%, 72% { background-color: rgba(242, 166, 94, 0.26); box-shadow: 0 0 0 0.6em rgba(242, 166, 94, 0.26); }
+  12%, 35% { background-color: rgba(242, 166, 94, 0.26); box-shadow: 0 0 0 0.6em rgba(242, 166, 94, 0.26); }
 }
 /* Someone else's road: the app's blue, since orange means you. */
 .hub-road-line.is-fresh.is-other { animation-name: hub-fresh-sys; }
