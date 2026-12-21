@@ -1096,7 +1096,9 @@
     var rowNoun = rowOwn ? T('your', 'their') + (won(rw) ? ' win' : ' loss') : roadName(rw) + '\u2019s win';
     var inText = T('you\u2019re in', 'they\u2019re in');
     var then = function (c) {
-      var bound = c.kind === 'between' ? ' by ' + c.n + ' to ' + c.m : ' by ' + c.n + (c.kind === 'atLeast' ? ' or more' : ' or less');
+      var bound = c.kind === 'mixed' ? ' by ' + c.runs.map(function (r) { return range(r.from, r.to); }).join(', or by ')
+        : c.kind === 'between' ? ' by ' + c.n + ' to ' + c.m : ' by ' + c.n + (c.kind === 'atLeast' ? ' or more' : ' or less');
+      if (c.kind === 'mixed' && colOwn && !won(cw)) return T('you need to lose to ', 'they need to lose to ') + roadName(roadOpp(road, cg)) + bound;
       if (!colOwn) return T('you need ', 'they need ') + roadName(cw) + ' to win' + bound;
       if (!won(cw) && c.kind === 'atMost') return T('you can lose to ', 'they can lose to ') + roadName(roadOpp(road, cg)) + bound;
       return T('you need to ', 'they need to ') + (won(cw) ? 'beat ' : 'lose to ') + roadName(roadOpp(road, cg)) + bound;
@@ -1128,7 +1130,15 @@
       if (b.cat === 'any') { html += p(label + ' and ' + inText + ', whatever else happens.'); return; }
       if (b.cat === 'none') { html += p(label + ' and ' + T('you\u2019re out', 'they\u2019re out') + '.'); return; }
       if (b.cat === 'mixed') {
-        html += p(label + ' and it\u2019s too close to call until ' + (colOwn ? T('you play ', 'they play ') + roadName(roadOpp(road, cg)) : roadName(cg.teamA) + ' vs ' + roadName(cg.teamB) + ' is played') + '.');
+        // In, out for a few points, in again: give one example and say why.
+        var mx = b.lines[Math.floor((b.lines.length - 1) / 2)];
+        var others = (n.tied || []).filter(function (id) { return id !== road.teamId; });
+        var why = others.length >= 2
+          ? T('You\u2019d', 'They\u2019d') + ' be level on wins with ' + others.map(roadName).join(' and ').replace(/ and (?=[^]*? and )/g, ', ') +
+            ', ranked by points in games between ' + T('you', 'them') + ', so a few points either way can change the order.'
+          : '';
+        html += p(label + ' and it flips back and forth with the score.') +
+          p(rowShort(String(mx.from)) + ': ' + then(mx.cell) + '.', true) + (why ? p(why, true) : '');
         return;
       }
       if (b.lines.length === 1) { html += p(label + ' and ' + b2(then(b.lines[0].cell)) + '.'); return; }

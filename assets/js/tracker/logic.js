@@ -243,7 +243,8 @@
    *   { type: 'table', rows: { game, winner }, cols: { game, winner },
    *     lines: [{ from, to, cell: { kind, n } }] }
    *     kind: 'any', 'none', 'atLeast' (n+), 'atMost' (n or fewer),
-   *     'between' (n to m), 'mixed' (no single run of margins)
+   *     'between' (n to m), 'mixed' (runs: [{ from, to }], several runs);
+   *     tied: the teams level on wins with this one (points among them decide)
    * i indexes games. Margins run 2..21; to = 21 means "or more".
    */
   var MARGIN_MIN = 2;
@@ -315,7 +316,10 @@
           grid[a].push(place(winners, ms));
         }
       }
-      return marginLeaf(vars, winners, grid);
+      var node = marginLeaf(vars, winners, grid);
+      // The teams level on wins with this one, ranked by points among them.
+      if (node.type === 'table') node.tied = level;
+      return node;
     }
 
     function marginLeaf(vars, winners, grid) {
@@ -359,7 +363,14 @@
       if (contiguous && ins[0] === MARGIN_MIN) return { kind: 'atMost', n: ins[ins.length - 1] };
       // A window in the middle: too small and too big a margin both fail.
       if (contiguous) return { kind: 'between', n: ins[0], m: ins[ins.length - 1] };
-      return { kind: 'mixed' };
+      // Several runs: in, out for a few points, in again (a margin can
+      // push one rival past the team and, bigger, pull another below it).
+      var runs = [];
+      ins.forEach(function (x) {
+        var last = runs[runs.length - 1];
+        if (last && last.to === x - 1) last.to = x; else runs.push({ from: x, to: x });
+      });
+      return { kind: 'mixed', runs: runs };
     }
 
     function score(node) {
