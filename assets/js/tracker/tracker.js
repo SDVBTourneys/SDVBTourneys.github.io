@@ -991,7 +991,8 @@
     // and what follows from that nested further. Ways in first, then the
     // ones that depend on more, then ways out.
     var byRank = function (a, b) { return a.rank - b.rank || a.i - b.i; };
-    var bundle = function (items, keyOf) {
+    // Rows that end (a result or Points) come before branches that go on.
+    var bundle = function (items, keyOf, ends) {
       var groups = [], byKey = {};
       items.forEach(function (o) {
         var k = keyOf(o);
@@ -1003,8 +1004,9 @@
       groups.forEach(function (g) {
         g.rank = Math.min.apply(null, g.items.map(function (o) { return rank(o.w); }));
         g.i = g.items[0].i;
+        g.end = ends(g) ? 0 : 1;
       });
-      return groups.sort(byRank);
+      return groups.sort(function (a, b) { return a.end - b.end || byRank(a, b); });
     };
     var head = function (label) { return '<div class="hub-road-row is-group"><span class="hub-road-label">' + label + '</span></div>'; };
     var nest = function (inner) { return '<div class="hub-road-ways is-nested">' + inner + '</div>'; };
@@ -1033,9 +1035,11 @@
         (isOpen ? nest(list(items, d + 1)) : '');
     };
     var list = function (items, d) {
-      return bundle(items, function (o) { return o.w.conds[d] ? String(o.w.conds[d].game) : null; }).map(function (g) {
+      return bundle(items, function (o) { return o.w.conds[d] ? String(o.w.conds[d].game) : null; },
+        function (g) { return g.items.length === 1; }).map(function (g) {
         if (g.items.length === 1) return one(g.items[0], d);
-        var outs = bundle(g.items, function (o) { return condKey(o.w.conds[d]); });
+        var outs = bundle(g.items, function (o) { return condKey(o.w.conds[d]); },
+          function (og) { return og.items.length === 1 && og.items[0].w.conds.length === d + 1; });
         var first = g.items[0].w.conds[d];
         // One way it goes for all of them: "Jim & Pam beats Jack & Rose", then the rest.
         if (outs.length === 1) return branch(first, g.items, d, condText(first).replace(/^<span class="hub-road-cond">|<\/span>$/g, ''));
