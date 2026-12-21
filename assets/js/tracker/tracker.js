@@ -680,7 +680,7 @@
     var key = ms.map(function (m) { return m.team_a + m.team_b + m.score_a + '-' + m.score_b; }).join();
     if (marksCache[p] && marksCache[p].key === key) return marksCache[p].marks;
     var marks = L.poolMarks(D.byPool[p].map(function (t) { return t.id; }), ms.map(function (m) {
-      return { teamA: m.team_a, teamB: m.team_b, scoreA: m.score_a, scoreB: m.score_b };
+      return { teamA: m.team_a, teamB: m.team_b, scoreA: m.score_a, scoreB: m.score_b, gameNumber: m.game_number };
     }));
     marksCache[p] = { key: key, marks: marks };
     return marks;
@@ -740,8 +740,9 @@
     var key = p + '|' + teamId + '|' + ms.map(function (m) { return m.team_a + m.team_b + m.score_a + '-' + m.score_b; }).join();
     if (roadCache[key]) return roadCache[key];
     var ids = D.byPool[p].map(function (t) { return t.id; });
+    // gameNumber rides along so Your road's game headings can show it ("#8 · A vs B").
     var road = L.poolRoad(ids, ms.map(function (m) {
-      return { teamA: m.team_a, teamB: m.team_b, scoreA: m.score_a, scoreB: m.score_b };
+      return { teamA: m.team_a, teamB: m.team_b, scoreA: m.score_a, scoreB: m.score_b, gameNumber: m.game_number };
     }), teamId);
     roadCache = {};
     roadCache[key] = road;
@@ -1081,7 +1082,7 @@
           return branch(first, g.items, d, condText(first).replace(/^<span class="hub-road-cond">|<\/span>$/g, ''));
         }
         var gm = road.games[first.game];
-        return head(name(gm.teamA) + ' vs ' + name(gm.teamB)) + nest(outs.map(function (og) {
+        return head((gm.gameNumber ? '#' + gm.gameNumber + ' \u00b7 ' : '') + name(gm.teamA) + ' vs ' + name(gm.teamB)) + nest(outs.map(function (og) {
           var c = og.items[0].w.conds[d];
           // The last condition, or no deeper level: the result on the same line.
           if (d >= 1 || (og.items.length === 1 && og.items[0].w.conds.length === d + 1)) {
