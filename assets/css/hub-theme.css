@@ -183,13 +183,17 @@
   height: auto; padding: 0 0 0.05em; border: 0; border-bottom: 1px solid #fff; border-radius: 0; background: transparent;
   font-size: 3.6em; font-weight: 300; line-height: 1.15; font-variant-numeric: tabular-nums;
 }
-.hub-modal .hub-entry-scores input:focus, .hub-modal .hub-code:focus { border-bottom-color: var(--acc); box-shadow: inset 0 -1px 0 var(--acc); }
+/* The focused box is always the app's blue: orange would mark it as your
+   team's box even when it is the other team's. */
+.hub-modal .hub-entry-scores input:focus, .hub-modal .hub-code:focus { border-bottom-color: var(--sys); box-shadow: inset 0 -1px 0 var(--sys); }
 .hub-modal .hub-code { background: transparent; border: 0; border-bottom: 1px solid #fff; border-radius: 0; padding: 0; text-align: center; font-weight: 600; letter-spacing: 0.2em; }
 .hub-modal .hub-entry-rule { margin: 0.7em 0 0; text-align: center; font-size: 0.85em; line-height: 1.4; color: var(--mute); }
 .hub-modal .hub-entry-rule + .hub-code { margin-top: 1.1em; }
 /* One line held open so the winner line or an error doesn't push the buttons. */
 .hub-modal .hub-entry-msg { text-align: center; font-weight: 400; margin: 0.6em 0 1.2em; min-height: 1.45em; }
-.hub-modal .hub-entry-msg.is-good { color: #fff; }
+/* "Jack & Rose win 21-17": bold and larger, so it reads as the check that
+   the scores are in the right boxes (your team can be either box). */
+.hub-modal .hub-entry-msg.is-good { color: #fff; font-weight: 600; font-size: 1.15em; }
 .hub-modal .hub-entry-msg.is-bad { color: #ff9b8f; }
 .hub-modal .hub-entry-actions { flex-direction: column; flex-wrap: nowrap; gap: 0.3em; }
 .hub-modal .hub-entry-actions button.hub-btn { width: 100%; flex: none; min-height: 48px; padding: 0.9em 1em; }
@@ -767,15 +771,12 @@ html.hub-modal-open .hub-toast { visibility: hidden; }
   content: ""; position: absolute; left: -0.4em; right: -0.4em; top: 50%; height: 44px; transform: translateY(-50%);
 }
 
-/* Score pop-up: team names readable outdoors, yours in orange. Save and the
-   focused box are orange only on your own game; on anyone else's they use the
-   app's blue. */
+/* Score pop-up: team names readable outdoors, yours in orange. Save is
+   orange only on your own game; on anyone else's it uses the app's blue. */
 .hub-modal .hub-entry-scores label .hub-name { font-size: 0.95rem; }
 .hub-modal .hub-entry-scores label .hub-name.is-me { color: var(--acc); }
 .hub-modal .hub-modal-card:not(.is-mine) button#hub-save:not(:disabled) { background: var(--sys); border-color: var(--sys); }
 .hub-modal .hub-modal-card:not(.is-mine) button#hub-save:not(:disabled):hover { background: #8db1ff; }
-.hub-modal .hub-modal-card:not(.is-mine) .hub-entry-scores input:focus,
-.hub-modal .hub-modal-card:not(.is-mine) .hub-code:focus { border-bottom-color: var(--sys); box-shadow: inset 0 -1px 0 var(--sys); }
 /* On phones the card sits near the top, so Save stays above the number pad. */
 @media (max-width: 736px) {
   .hub-modal { align-items: flex-start; padding-top: max(1rem, env(safe-area-inset-top)); }
