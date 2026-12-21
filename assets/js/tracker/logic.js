@@ -215,6 +215,196 @@
   }
 
   // ---------------------------------------------------------------------
+  // Road to the winners bracket ("what does my team need?")
+  // ---------------------------------------------------------------------
+
+  /**
+   * Every way the rest of a pool can go for one team, as a tree.
+   *
+   * teamIds, matches: as for poolStandings, matches in schedule order.
+   * teamId: the team to work it out for. opts.cut: places that make the
+   * winners bracket (default 3).
+   *
+   * The remaining games are tried with every winner (at most 2^4 = 16 ways
+   * when the hub shows it). A result only depends on point margins when the
+   * team ends level with two or more others across the cut line: then the
+   * margins (2 to 21) of the remaining games among those tied teams are
+   * tried too. Every outcome comes from poolStandings itself, so the road
+   * can never disagree with the table. With three or more such margins
+   * still open, it says 'early' (too close to call) instead of guessing.
+   *
+   * Returns { teamId, games, tree, status } where games are the remaining
+   * matches (own games first, then the rest in schedule order), status is
+   * 'clinched', 'out' or 'open', and tree is one of:
+   *   { type: 'result', result: 'in' | 'out' | 'early' | 'host' }
+   *   { type: 'split', game: i, branches: [{ winner, node }, ...] }  (best first)
+   *   { type: 'margin', game: i, winner, ranges: [{ from, to, result }] }
+   *   { type: 'table', rows: { game, winner }, cols: { game, winner },
+   *     lines: [{ from, to, cell: { kind, n } }] }
+   *     kind: 'any', 'none', 'atLeast' (n+), 'atMost' (n or fewer)
+   * i indexes games. Margins run 2..21; to = 21 means "or more".
+   */
+  var MARGIN_MIN = 2;
+  var MARGIN_MAX = WIN_SCORE;
+  var RESULT_RANK = { 'in': 3, early: 1, host: 1, out: 0 };
+
+  function poolRoad(teamIds, matches, teamId, opts) {
+    var cut = (opts && opts.cut) || 3;
+    var finals = matches.filter(hasScore);
+    var open = matches.filter(function (m) { return !hasScore(m); });
+    var mine = function (m) { return m.teamA === teamId || m.teamB === teamId; };
+    var games = open.filter(mine).concat(open.filter(function (m) { return !mine(m); }));
+    var k = games.length;
+
+    var baseWins = {};
+    teamIds.forEach(function (id) { baseWins[id] = 0; });
+    finals.forEach(function (m) { baseWins[m.scoreA > m.scoreB ? m.teamA : m.teamB]++; });
+
+    // Where the team finishes when game i is won by winners[i] by margins[i].
+    function place(winners, margins) {
+      var played = games.map(function (m, i) {
+        var lo = WIN_SCORE - margins[i];
+        var aWon = winners[i] === m.teamA;
+        return Object.assign({}, m, { scoreA: aWon ? WIN_SCORE : lo, scoreB: aWon ? lo : WIN_SCORE });
+      });
+      var st = poolStandings(teamIds, finals.concat(played));
+      var row = st.rows.filter(function (r) { return r.teamId === teamId; })[0];
+      var rankOf = {};
+      st.rows.forEach(function (r) { rankOf[r.teamId] = r.rank; });
+      var undecided = st.unresolvedGroups.some(function (g) {
+        if (g.indexOf(teamId) === -1) return false;
+        var ranks = g.map(function (id) { return rankOf[id]; });
+        return Math.min.apply(null, ranks) <= cut && Math.max.apply(null, ranks) > cut;
+      });
+      if (undecided) return 'host';
+      return row.rank <= cut ? 'in' : 'out';
+    }
+
+    // The outcome once every winner is known: a result, or how it depends
+    // on the margins of the games among the teams tied with this one.
+    function leaf(winners) {
+      var wins = Object.assign({}, baseWins);
+      winners.forEach(function (w) { wins[w]++; });
+      var mineW = wins[teamId];
+      var above = teamIds.filter(function (id) { return wins[id] > mineW; }).length;
+      var level = teamIds.filter(function (id) { return wins[id] === mineW; });
+      var fixed = games.map(function () { return 10; });
+      if (level.length < 3 || above + level.length <= cut || above >= cut) {
+        return { type: 'result', result: place(winners, fixed) };
+      }
+      var vars = [];
+      games.forEach(function (m, i) {
+        if (level.indexOf(m.teamA) !== -1 && level.indexOf(m.teamB) !== -1) vars.push(i);
+      });
+      if (!vars.length) return { type: 'result', result: place(winners, fixed) };
+      if (vars.length > 2) return { type: 'result', result: 'early' };
+      var span = MARGIN_MAX - MARGIN_MIN + 1;
+      var grid = [];
+      for (var a = 0; a < span; a++) {
+        grid.push([]);
+        for (var b = 0; b < (vars.length > 1 ? span : 1); b++) {
+          var ms = fixed.slice();
+          ms[vars[0]] = MARGIN_MIN + a;
+          if (vars.length > 1) ms[vars[1]] = MARGIN_MIN + b;
+          grid[a].push(place(winners, ms));
+        }
+      }
+      return marginLeaf(vars, winners, grid);
+    }
+
+    function marginLeaf(vars, winners, grid) {
+      var flat = [].concat.apply([], grid);
+      if (flat.every(function (r) { return r === flat[0]; })) return { type: 'result', result: flat[0] };
+      if (vars.length === 2) {
+        // Drop a margin that changes nothing.
+        var rowsSame = grid.every(function (row) { return row.join() === grid[0].join(); });
+        var colsSame = grid.every(function (row) { return row.every(function (r) { return r === row[0]; }); });
+        if (rowsSame) return marginLeaf([vars[1]], winners, grid[0].map(function (r) { return [r]; }));
+        if (colsSame) return marginLeaf([vars[0]], winners, grid.map(function (row) { return [row[0]]; }));
+      }
+      if (vars.length === 1) {
+        var ranges = [];
+        grid.forEach(function (row, a) {
+          var last = ranges[ranges.length - 1];
+          if (last && last.result === row[0]) last.to = MARGIN_MIN + a;
+          else ranges.push({ from: MARGIN_MIN + a, to: MARGIN_MIN + a, result: row[0] });
+        });
+        return { type: 'margin', game: vars[0], winner: winners[vars[0]], ranges: ranges };
+      }
+      var lines = [];
+      grid.forEach(function (row, a) {
+        var cell = cellFor(row);
+        var last = lines[lines.length - 1];
+        if (last && JSON.stringify(last.cell) === JSON.stringify(cell)) last.to = MARGIN_MIN + a;
+        else lines.push({ from: MARGIN_MIN + a, to: MARGIN_MIN + a, cell: cell });
+      });
+      return { type: 'table', rows: { game: vars[0], winner: winners[vars[0]] },
+        cols: { game: vars[1], winner: winners[vars[1]] }, lines: lines };
+    }
+
+    // Which margins of the second game get the team in, for one row.
+    function cellFor(row) {
+      var ins = [];
+      row.forEach(function (r, b) { if (r === 'in') ins.push(MARGIN_MIN + b); });
+      if (!ins.length) return { kind: 'none' };
+      var contiguous = ins[ins.length - 1] - ins[0] === ins.length - 1;
+      if (ins.length === row.length) return { kind: 'any' };
+      if (contiguous && ins[ins.length - 1] === MARGIN_MAX) return { kind: 'atLeast', n: ins[0] };
+      if (contiguous && ins[0] === MARGIN_MIN) return { kind: 'atMost', n: ins[ins.length - 1] };
+      return { kind: 'mixed' };
+    }
+
+    function score(node) {
+      if (node.type === 'result') return RESULT_RANK[node.result];
+      if (node.type === 'split') return Math.max.apply(null, node.branches.map(function (b) { return score(b.node); }));
+      return 2;
+    }
+
+    function leaves(node) {
+      return node.type === 'split' ? leaves(node.branches[0].node) + leaves(node.branches[1].node) : 1;
+    }
+
+    // Own games split first, in schedule order. Then whichever other game
+    // gives the shortest tree, so "Jack & Rose win: in" comes before a
+    // game that doesn't matter on that branch.
+    var memo = {};
+    function build(winners) {
+      var todo = [];
+      games.forEach(function (m, i) { if (!winners[i]) todo.push(i); });
+      if (!todo.length) return leaf(winners);
+      var key = winners.join('|');
+      if (memo[key]) return memo[key];
+      var own = todo.filter(function (i) { return mine(games[i]); });
+      var best = null;
+      (own.length ? [own[0]] : todo).forEach(function (i) {
+        var m = games[i];
+        var branches = [m.teamA, m.teamB].map(function (w) {
+          var next = winners.slice();
+          next[i] = w;
+          return { winner: w, node: build(next) };
+        });
+        var node;
+        if (JSON.stringify(branches[0].node) === JSON.stringify(branches[1].node)) node = branches[0].node;
+        else {
+          branches.sort(function (x, y) {
+            if (mine(m)) return (y.winner === teamId) - (x.winner === teamId);
+            return score(y.node) - score(x.node);
+          });
+          node = { type: 'split', game: i, branches: branches };
+        }
+        if (!best || leaves(node) < leaves(best)) best = node;
+      });
+      memo[key] = best;
+      return best;
+    }
+
+    var tree = k ? build(games.map(function () { return ''; })) : { type: 'result', result: place([], []) };
+    var status = tree.type === 'result' && tree.result === 'in' ? 'clinched'
+      : tree.type === 'result' && tree.result === 'out' ? 'out' : 'open';
+    return { teamId: teamId, games: games, tree: tree, status: status };
+  }
+
+  // ---------------------------------------------------------------------
   // Cross-pool ranking (for bracket seeding)
   // ---------------------------------------------------------------------
 
@@ -992,6 +1182,7 @@
     WIN_SCORE: WIN_SCORE,
     validateScore: validateScore,
     poolStandings: poolStandings,
+    poolRoad: poolRoad,
     crossPoolRank: crossPoolRank,
     seedBrackets: seedBrackets,
     bracketTemplate: bracketTemplate,
