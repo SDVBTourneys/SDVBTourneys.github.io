@@ -760,6 +760,17 @@
     if (vs.length === 1) return 'win ' + vs[0];
     return 'win ' + ({ 2: 'both', 3: 'all three' }[vs.length] || 'all ' + vs.length) + ' (' + vs.join(', ') + ')';
   }
+  // When fewer wins than all of the team's games are enough whatever else
+  // happens: "win vs Jack & Rose", "win one more game". Else null.
+  function sureWinsText(road, own) {
+    var sets = L.roadSureWins(road);
+    if (!sets.length || sets[0].length >= own.length) return null;
+    var k = sets[0].length;
+    var combos = function (n, r) { return r === 0 ? 1 : combos(n - 1, r - 1) * n / r; };
+    if (sets.length === combos(own.length, k)) return k === 1 && own.length === 2 ? 'win either game' : 'win ' + (['', 'one', 'two', 'three'][k] || k) + ' more game' + (k > 1 ? 's' : '');
+    if (k === 1) return 'win ' + sets.map(function (set) { return 'vs ' + roadName(roadOpp(road, road.games[set[0]])); }).join(' or ');
+    return winText(road, sets[0].map(function (i) { return road.games[i]; }));
+  }
   function gameName(g) { return roadName(g.teamA) + ' vs ' + roadName(g.teamB); }
 
   // "by 6 or fewer", "by 10 or more", "by 3–5", "by 4"
@@ -809,6 +820,10 @@
       // Home says "Your pool games are done." itself.
       return { text: short ? ht : lead + they + '\u2019re done playing. ' + ht, complete: false };
     }
+    // The fewest wins that are enough on their own, when that is fewer
+    // than all of them: "win vs Jack & Rose and you're in".
+    var fewer = sureWinsText(road, own);
+    if (fewer) return { text: lead + cap(fewer + ' and ' + inText + '.'), complete: false };
     // Follow the "win every game" branch.
     var n = road.tree;
     while (n.type === 'split' && roadOwn(road, road.games[n.game])) n = n.branches[0].node;
@@ -844,6 +859,11 @@
     }
     var n = road.tree;
     while (n.type === 'split' && roadOwn(road, road.games[n.game])) n = n.branches[0].node;
+    var sets = L.roadSureWins(road);
+    if (sets.length && sets[0].length < own.length) {
+      return sets[0].length === 1 && sets.length === 1 ? 'In if they beat ' + roadName(roadOpp(road, road.games[sets[0][0]]))
+        : 'In with ' + sets[0].length + ' more win' + (sets[0].length > 1 ? 's' : '');
+    }
     if (n.type === 'result' && n.result === 'in') {
       var t = road.tree;
       if (own.length === 1 && t.type === 'split' && t.branches[1].node.type === 'margin' && t.branches[1].node.game === t.game) {
@@ -856,18 +876,6 @@
   }
 
   var RESULT_TEXT = { 'in': 'In', out: 'Out', host: 'Host decides' };
-
-  // Inside the road, teams go by first name ("Ross" for "Ross & Rachel")
-  // when that is unique in the pool; the standings above have full names.
-  function roadNamer(p) {
-    var first = function (id) { return teamName(id).split(' & ')[0]; };
-    var count = {};
-    (D.byPool[p] || []).forEach(function (t) { var f = first(t.id); count[f] = (count[f] || 0) + 1; });
-    return function (id) {
-      var f = first(id);
-      return '<span class="hub-tie-name' + (isMe(id) ? ' is-me' : '') + '">' + esc(count[f] === 1 ? f : teamName(id)) + '</span>';
-    };
-  }
 
   // The pick for one of the team's games: its winner. It starts on a win,
   // which is what the line above says; picks are kept per road and game.
@@ -916,7 +924,7 @@
   }
 
   function roadAnswerHtml(road, key, p) {
-    var name = roadNamer(p);
+    var name = roadName;
     var they = function (you, other) { return youThey(road, you, other); };
     var ans = roadAnswer(road, key);
     // Too close to call: name the game that settles it.

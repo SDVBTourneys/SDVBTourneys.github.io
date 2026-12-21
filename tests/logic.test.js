@@ -298,6 +298,52 @@ test('poolRoad: a rival winning big can help (margin table)', () => {
   assert.equal(n.lines[n.lines.length - 1].cell.kind, 'none');
 });
 
+test('roadSureWins: the fewest wins that are enough on their own', () => {
+  const names = (road, sets) => sets.map((set) => set.map((i) => road.games[i].teamA + road.games[i].teamB));
+  // Jim & Pam (P) need both wins with 4 games left.
+  let road = L.poolRoad(ROAD_TEAMS, roadGames(), 'P');
+  assert.deepEqual(names(road, L.roadSureWins(road)), [['PJ', 'PS']]);
+  // After P beats J, Shrek & Fiona (S) need only to beat H, not "win both".
+  road = L.poolRoad(ROAD_TEAMS, roadGames({ 7: [21, 15] }), 'S');
+  assert.deepEqual(names(road, L.roadSureWins(road)), [['HS']]);
+  // After P beats J by 16, either win is enough for S.
+  road = L.poolRoad(ROAD_TEAMS, roadGames({ 7: [21, 5] }), 'S');
+  assert.deepEqual(names(road, L.roadSureWins(road)), [['HS'], ['PS']]);
+  // Wins alone never get R in.
+  road = L.poolRoad(ROAD_TEAMS, roadGames(), 'R');
+  assert.deepEqual(L.roadSureWins(road), []);
+});
+
+test('roadSureWins: winning those games always ends in the top 3 (random pools)', () => {
+  let seed = 23;
+  const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+  const lo = () => Math.floor(rnd() * 20);
+  let checked = 0;
+  for (let t = 0; t < 40; t++) {
+    const sched = L.generatePoolSchedule(TEAMS, 1).map((x) => ({ teamA: x.teamA, teamB: x.teamB }));
+    const left = 2 + Math.floor(rnd() * 3);
+    const now = sched.map((m, i) => (i < 10 - left ? (rnd() < 0.5 ? { ...m, scoreA: 21, scoreB: lo() } : { ...m, scoreA: lo(), scoreB: 21 }) : { ...m, scoreA: null, scoreB: null }));
+    for (const team of TEAMS) {
+      const road = L.poolRoad(TEAMS, now, team);
+      L.roadSureWins(road).forEach((set) => {
+        for (let r = 0; r < 8; r++) {
+          const done = now.map((m) => {
+            if (Number.isInteger(m.scoreA)) return m;
+            const i = road.games.indexOf(m);
+            const aWins = set.includes(i) ? m.teamA === team : rnd() < 0.5;
+            return aWins ? { ...m, scoreA: 21, scoreB: lo() } : { ...m, scoreA: lo(), scoreB: 21 };
+          });
+          const st = L.poolStandings(TEAMS, done);
+          const row = st.rows.find((x) => x.teamId === team);
+          assert.ok(row.rank <= 3, `pool ${t}, team ${team}`);
+          checked++;
+        }
+      });
+    }
+  }
+  assert.ok(checked > 100, 'checked ' + checked);
+});
+
 test('poolRoad: clinched and out', () => {
   const games = roadGames({ 7: [18, 21], 8: [21, 15], 9: [21, 16] });
   assert.equal(L.poolRoad(ROAD_TEAMS, games, 'J').status, 'clinched');
