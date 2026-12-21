@@ -54,6 +54,7 @@
     roadPicks: {}, // per road ("A|TA3"): { 'teamA|teamB': picked winner }
     roadPoints: null, // { key, id }: the open points table, one at a time
     roadSlide: {}, // per points slider: the margin it is set to
+    roadMore: {}, // per road: which nested branches are open
     roadTeam: null,
     roadSeen: null,
     sig: '',
@@ -1008,13 +1009,33 @@
     var head = function (label) { return '<div class="hub-road-row is-group"><span class="hub-road-label">' + label + '</span></div>'; };
     var nest = function (inner) { return '<div class="hub-road-ways is-nested">' + inner + '</div>'; };
     var wins = function (c) { return name(c.winner) + ' wins' + (c.by ? ' by ' + byShort(c.by) : ''); };
+    // A branch with more under it stays closed until tapped, like Points.
+    // Its label is the answer when one result of the next game gets the
+    // team in ("In if Ross & Rachel wins"), else "Depends".
+    var moreOpen = state.roadMore[key] || {};
+    var summary = function (items, d) {
+      var g = items[0].w.conds[d] && items[0].w.conds[d].game;
+      if (g === undefined || !items.every(function (o) { return o.w.conds[d] && o.w.conds[d].game === g; })) return 'Depends';
+      var ins = items.filter(function (o) { return o.w.kind === 'result' && o.w.result === 'in' && o.w.conds.length === d + 1; });
+      var winners = {};
+      items.forEach(function (o) { winners[condKey(o.w.conds[d])] = true; });
+      if (ins.length === 1 && Object.keys(winners).length === 2) return 'In if ' + wins(ins[0].w.conds[d]);
+      return 'Depends';
+    };
+    var branch = function (c, items, d, label) {
+      var id = sig + '@' + items[0].w.conds.slice(0, d + 1).map(condKey).join('/');
+      var isOpen = !!moreOpen[id];
+      return '<button type="button" class="hub-road-row is-tap" data-act="road-more" data-id="' + esc(id) + '" aria-expanded="' + isOpen + '">' +
+        '<span class="hub-road-label"><span class="hub-road-cond">' + label + '</span></span><span class="hub-road-res is-more">' + summary(items, d + 1) + '</span></button>' +
+        (isOpen ? nest(list(items, d + 1)) : '');
+    };
     var list = function (items, d) {
       return bundle(items, function (o) { return o.w.conds[d] ? String(o.w.conds[d].game) : null; }).map(function (g) {
         if (g.items.length === 1) return one(g.items[0], d);
         var outs = bundle(g.items, function (o) { return condKey(o.w.conds[d]); });
         var first = g.items[0].w.conds[d];
         // One way it goes for all of them: "Jim & Pam beats Jack & Rose", then the rest.
-        if (outs.length === 1) return head(condText(first)) + nest(list(g.items, d + 1));
+        if (outs.length === 1) return branch(first, g.items, d, condText(first).replace(/^<span class="hub-road-cond">|<\/span>$/g, ''));
         var gm = road.games[first.game];
         return head(name(gm.teamA) + ' vs ' + name(gm.teamB)) + nest(outs.map(function (og) {
           var c = og.items[0].w.conds[d];
@@ -1024,7 +1045,7 @@
             var w = Object.assign({}, o.w, { conds: [c] });
             return one({ w: w, i: o.i }, 0).replace(condText(c), '<span class="hub-road-cond">' + wins(c) + '</span>');
           }
-          return head(wins(c)) + nest(list(og.items, d + 1));
+          return branch(c, og.items, d, wins(c));
         }).join(''));
       }).join('');
     };
@@ -3286,6 +3307,13 @@
         if (!reduceMotion.matches && ansEl.firstElementChild) ansEl.firstElementChild.classList.add('is-fresh');
         announce(ansEl.textContent.replace(/\s+/g, ' ').trim());
       }
+    } else if (act === 'road-more') {
+      var mk = btn.closest('[data-road]').getAttribute('data-road');
+      var mid = btn.getAttribute('data-id');
+      state.roadMore[mk] = state.roadMore[mk] || {};
+      state.roadMore[mk][mid] = !state.roadMore[mk][mid];
+      focusAfterRender = '[data-act="road-more"][data-id="' + mid.replace(/"/g, '') + '"]';
+      render();
     } else if (act === 'road-points') {
       var tk = btn.closest('[data-road]').getAttribute('data-road');
       var tid2 = btn.getAttribute('data-id');

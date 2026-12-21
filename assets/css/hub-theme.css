@@ -956,6 +956,8 @@ button.hub-road-row.is-team .hub-road-res::after { content: '\203A'; display: in
 /* A result shared by several rows, with what follows from it nested under it. */
 .hub-road-row.is-group { min-height: 0; padding-bottom: 0.1em; }
 .hub-road-ways.is-nested { margin-left: 0.1em; padding-left: 0.75em; }
+/* A team named inside a blue opener ("In if Ross & Rachel wins") stays blue; yours stays orange. */
+.hub-road-res.is-more .hub-tie-name:not(.is-me) { color: inherit; }
 @media (prefers-reduced-motion: reduce) { .hub-road-line.is-fresh, .hub-road-ans > .is-fresh { animation: none; } }
 
 /* Standings marks: x clinched, e out, z clinched bye. Muted, before the
