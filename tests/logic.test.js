@@ -361,7 +361,7 @@ test('poolRoad: "too close to call" names the next game that settles it', () => 
   assert.ok(early > 0, 'some early results were found');
 });
 
-test('poolMarks: x for clinched, e for out, star for a clinched bye', () => {
+test('poolMarks: x for clinched, e for out, z for a clinched bye', () => {
   assert.deepEqual(L.poolMarks(ROAD_TEAMS, roadGames()), {}, 'nothing settled with 4 left');
   assert.deepEqual(L.poolMarks(ROAD_TEAMS, roadGames({ 7: [21, 15], 8: [15, 21] })), { H: 'in', J: 'out', S: 'in' });
   // H finishes 3-1 and nobody else can pass 2-2.

@@ -634,13 +634,13 @@
   // ------------------------------------------------------------ standings marks
   //
   // Sports-table marks next to a team once its place is settled while games
-  // are still left: x clinched the winners bracket, e out of it, a star for
+  // are still left: x clinched the winners bracket, e out of it, z for
   // a clinched 1st place (pool winners get a first-round bye). Shown when
   // the road is (4 or fewer games left), with a key listing only the marks
   // in the table. logic.js poolMarks works them out.
 
   var MARKS = [
-    { key: 'bye', sym: '\u2605', text: 'Clinched a first-round bye' },
+    { key: 'bye', sym: 'z', text: 'Clinched a first-round bye' },
     { key: 'in', sym: 'x', text: 'Clinched the winners bracket' },
     { key: 'out', sym: 'e', text: 'Out of the winners bracket' }
   ];
