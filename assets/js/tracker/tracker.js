@@ -497,7 +497,7 @@
     }
     if (how === 'manual') return 'Host decided: ' + ids.map(tieName).join(', then ') + '.';
     if (how === 'unresolved') {
-      return live ? listNames(ids) + ' still level, so DIFF orders them for now.' : listNames(ids) + ' still tied. Host decides.';
+      return live ? listNames(ids) + ' still level, so point diff orders them for now.' : listNames(ids) + ' still tied. Host decides.';
     }
     return listNames(ids) + ': point diff in their games.';
   }
@@ -515,10 +515,10 @@
     if (!poolStarted(p)) return '';
     var live = !st.complete;
     var games = D.poolMatches[p];
-    var html = '';
+    var html = '', level = false;
     runs(st.rows, function (r) { return r.w + '-' + r.l; }).forEach(function (grp) {
       if (grp.length < 2) return;
-      if (live && byDiff(grp)) return;
+      if (live && grp.every(function (r) { return r.tiebreak === 'unresolved'; })) { level = true; return; }
       var text = live ? 'Tied at ' + record(grp[0]) + ' for now. ' : 'Tie at ' + record(grp[0]) + '. ';
       if (grp.length === 2 || grp[0].tiePoints === null) {
         text += settledBy(grp, games, live);
@@ -532,6 +532,7 @@
       }
       html += '<p class="hub-legend hub-tie">' + text + '</p>';
     });
+    if (level) html += '<p class="hub-legend hub-tie">Teams level on W-L that haven\u2019t played each other yet are listed by point diff for now.</p>';
     return html;
   }
 
@@ -564,7 +565,31 @@
   function howTies() {
     return '<details class="hub-how" data-how="ties"' + (state.howOpen ? ' open' : '') + '><summary>How ties are broken</summary>' +
       '<p>Two teams: Head-to-Head<br>Three or more teams: Ranked by point differential among tied teams<br>' +
-      'Host settles any ties that the tie rules can\u2019t</p></details>';
+      'Host settles any ties that the tie rules can\u2019t</p></details>' + howSeeds();
+  }
+
+  // How teams from different pools are put in seed order. Point diff shows
+  // only where it decides a seed: teams on the same place and the same wins.
+  function howSeeds() {
+    if (isSwiss() || isCaptains()) return '';
+    var html = '<details class="hub-how" data-how="seeds"' + (state.seedOpen ? ' open' : '') + '><summary>How seeding works</summary>' +
+      '<p>Pool winners are seeds 1\u20134 and get a bye, runners-up 5\u20138, third place 9\u201312. ' +
+      'Teams on the same place are ordered by wins, then point diff in all their pool games, then fewest points allowed.</p>';
+    var done = POOLS.every(function (p) { return D.standings[p] && D.standings[p].complete; });
+    if (!done) return html + '<p>The seeds are shown here once every pool is finished.</p></details>';
+    var names = ['Pool winners', 'Runners-up', 'Third place'];
+    for (var place = 1; place <= 3; place++) {
+      var entries = POOLS.map(function (p) {
+        var r = D.standings[p].rows[place - 1];
+        return { teamId: r.teamId, pool: p, w: r.w, diff: r.diff, pa: r.pa };
+      });
+      var ranked = L.crossPoolRank(entries).ranked;
+      html += '<p><span class="hub-seed-h">' + names[place - 1] + '</span><br>' + ranked.map(function (e, i) {
+        var tied = ranked.some(function (o) { return o !== e && o.w === e.w; });
+        return 'Seed ' + ((place - 1) * 4 + i + 1) + ' ' + tieName(e.teamId) + ' ' + e.w + ' wins' + (tied ? ', ' + signed(e.diff) : '');
+      }).join('<br>') + '</p>';
+    }
+    return html + '</details>';
   }
 
   // A link that switches page. scrollTo: a selector for an element to bring
@@ -614,7 +639,7 @@
     var st = D.standings[p];
     if (!st.rows.length) return '<p class="hub-muted">Teams for this pool have not been set up yet.</p>';
     var started = poolStarted(p);
-    var html = '<table class="hub-table"><thead><tr><th>#</th><th>Team</th><th class="num">W-L</th><th class="num">Diff</th></tr></thead><tbody>';
+    var html = '<table class="hub-table"><thead><tr><th>#</th><th>Team</th><th class="num">W-L</th></tr></thead><tbody>';
     st.rows.forEach(function (r, i) {
       var next = st.rows[i + 1];
       var cut = started && hasCut();
@@ -622,10 +647,9 @@
         (cut && next && next.rank === 4 ? ' hub-pre-cut' : '');
       // The dashed line says what it means: top 3 to the winners bracket.
       if (cut && r.rank === 4) {
-        html += '<tr class="hub-cut-row"><td colspan="4">' + cutLabel(!st.complete) + '</td></tr>';
+        html += '<tr class="hub-cut-row"><td colspan="3">' + cutLabel(!st.complete) + '</td></tr>';
       }
-      html += '<tr class="' + cls + '"><td>' + (started ? r.rank : '\u2013') + '</td><td class="hub-team">' + markHtml(p, r.teamId) + esc(teamName(r.teamId)) + markSr(p, r.teamId) + '</td><td class="num">' + record(r) + '</td><td class="num">' +
-        signed(r.diff) + '</td></tr>';
+      html += '<tr class="' + cls + '"><td>' + (started ? r.rank : '\u2013') + '</td><td class="hub-team">' + markHtml(p, r.teamId) + esc(teamName(r.teamId)) + markSr(p, r.teamId) + '</td><td class="num">' + record(r) + '</td></tr>';
     });
     html += '</tbody></table>' + marksKey([p]) + poolTieNotes(p) + pendingNote('pool', p);
     return html + (withHow ? howTies() + roadBlock(p) : '');
@@ -1441,7 +1465,7 @@
         var me = state.myTeam && isMe(r.teamId);
         html += '<td' + c + '><span class="hub-ap-team' + (me ? ' is-me' : '') + '">' + (POOLS.length > 2 ? stackedName(r.teamId, markHtml(p, r.teamId)) : markHtml(p, r.teamId) + esc(teamName(r.teamId))) +
           markSr(p, r.teamId) + '</span>' +
-          (started[p] ? '<span class="hub-ap-rec">' + record(r) + ' · ' + signed(r.diff) + '</span>' : '') + '</td>';
+          (started[p] ? '<span class="hub-ap-rec">' + record(r) + '</span>' : '') + '</td>';
       });
       html += '</tr>';
       if (i === 2 && hasCut()) html += apCutRow([anyStarted].concat(POOLS.map(function (p) { return started[p]; })));
@@ -2294,7 +2318,7 @@
           : viewLink(team.pool, '#' + row.rank, 'Place ' + row.rank + ': open Pool ' + team.pool)) + '</dd></div>' +
           '<div><dt>Record</dt><dd>' + record(row) + '</dd></div>' +
           (isSwiss() ? '<div><dt><abbr title="Buchholz Diff: the wins minus losses of every team you have played, added up">Buch.</abbr></dt><dd>' + signed(row.buchholz) + '</dd></div>' : '') +
-          '<div><dt>Diff</dt><dd>' + signed(row.diff) + '</dd></div>' : '') +
+          '' : '') +
       '</dl>' +
       '<p class="hub-change-team">Not you? <button type="button" class="hub-link" data-act="picker-open">Change team</button></p></div>';
     html += nextGameCard();
@@ -2347,7 +2371,7 @@
       (!team ? '' : '<dl class="hub-me-stats">' +
         '<div><dt>Pool</dt><dd>' + viewLink(team.pool, esc(team.pool), 'Pool ' + team.pool + ': open the pool') + '</dd></div>' +
         (row ? '<div><dt>Place</dt><dd>' + viewLink(team.pool, '#' + row.rank, 'Place ' + row.rank + ': open Pool ' + team.pool) + '</dd></div>' +
-          '<div><dt>Record</dt><dd>' + record(row) + '</dd></div><div><dt>Diff</dt><dd>' + signed(row.diff) + '</dd></div>' : '') +
+          '<div><dt>Record</dt><dd>' + record(row) + '</dd></div>' : '') +
       '</dl>') +
       '<p class="hub-change-team">Not you? <button type="button" class="hub-link" data-act="picker-open">Change</button></p></div>';
     html += nextGameCard();
@@ -3102,7 +3126,7 @@
       root.addEventListener('keydown', onKeydown);
       // <details> toggles don't bubble; catch them on the way down.
       root.addEventListener('toggle', function (ev) {
-        if (ev.target.getAttribute && ev.target.getAttribute('data-how')) state.howOpen = ev.target.open;
+        if (ev.target.getAttribute && ev.target.getAttribute('data-how')) state[ev.target.getAttribute('data-how') === 'seeds' ? 'seedOpen' : 'howOpen'] = ev.target.open;
       }, true);
       window.addEventListener('online', function () { if (state.open) { flushQueue(); refresh(); } });
       document.addEventListener('visibilitychange', function () {
