@@ -305,6 +305,19 @@
   text-transform: uppercase; color: var(--mute) !important;
 }
 .hub-tabbar button.hub-seg-item.is-active { color: #fff !important; }
+/* A solid strip behind the bar, from just above it to the bottom of the
+   screen, so the standings don't show through under the bar. On iPhone,
+   Safari 26 also paints its see-through toolbar with the colour of a fixed
+   element that touches the bottom edge, so this keeps that area solid from
+   the first load instead of only after scrolling. It sits behind the bar
+   only, not the pool list that opens above it. */
+.hub-tabbar::before {
+  --below: calc(0.75rem + env(safe-area-inset-bottom, 0px) + 4px);
+  content: ""; position: absolute; z-index: -1;
+  bottom: calc(-1 * var(--below)); height: calc(52px + 0.75rem + var(--below)); /* bar: 50px tabs + border */
+  left: calc(50% - 50vw); width: 100vw;
+  background: #1b1f22; border-top: 1px solid var(--line);
+}
 
 @media (max-width: 380px) {
   .hub-tabbar button.hub-seg-item { letter-spacing: 0.12em; }
