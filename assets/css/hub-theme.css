@@ -910,7 +910,9 @@ button.hub-road-row.is-team .hub-road-res::after { content: '\203A'; display: in
 .hub button.hub-road-opt:focus-visible { outline: 2px solid var(--sys); outline-offset: 2px; }
 .hub-road-ans { margin-top: 0.5em; padding-top: 0.4em; border-top: 1px solid var(--line); }
 .hub-road-head { padding: 0.35em 0 0.2em; font-size: 13px; color: var(--mute); }
-.hub-road-cue { font-size: 13px; color: var(--mute); }
+.hub-road-pick.is-cue { justify-content: flex-end; margin-bottom: -0.5em; }
+/* As wide as the two picks below it (2 x 3.4em at 15px plus the gap), centred over them. */
+.hub-road-cue { width: calc(6.8 * 15px + 0.2em); text-align: center; font-size: 13px; color: var(--mute); }
 .hub-road-cond { display: inline-block; }
 .hub-road-ways .hub-road-row .hub-road-res.is-open { max-width: 45%; white-space: normal; }
 .hub-road-ans > .is-fresh { animation: hub-fresh-acc 1.6s ease-out; }

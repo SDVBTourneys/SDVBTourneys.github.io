@@ -956,7 +956,7 @@
     }
     var open = state.roadPoints && state.roadPoints.key === key ? state.roadPoints.id : '';
     var sig = road.games.filter(function (g) { return roadOwn(road, g); }).map(function (g) { return roadPick(road, key, g); }).join(',');
-    var html = '<div class="hub-road-ans"><div class="hub-road-head">' + they('You need help', 'They need help') + '</div><div class="hub-road-ways">';
+    var html = '<div class="hub-road-ans"><div class="hub-road-head">What needs to happen</div><div class="hub-road-ways">';
     // Ways in first, then the ones that depend on more, then ways out.
     var rank = function (w) { return w.kind === 'result' ? (w.result === 'in' ? 0 : w.result === 'out' ? 2 : 1) : w.kind === 'own' && !w.node.ranges.some(function (rg) { return rg.result === 'in'; }) ? 2 : 1; };
     ans.rows.map(function (w, i) { return { w: w, i: i }; }).sort(function (a, b) { return rank(a.w) - rank(b.w) || a.i - b.i; }).forEach(function (o) {
@@ -1017,8 +1017,8 @@
   function roadPicker(road, key) {
     var own = road.games.filter(function (g) { return roadOwn(road, g); });
     if (!own.length) return '';
-    // A quiet cue that the picks can be changed.
-    return '<div class="hub-road-cue">' + youThey(road, 'If you\u2026', 'If they\u2026') + '</div>' + own.map(function (g) {
+    // A quiet cue over the Win / Lose column that the picks can be changed.
+    return '<div class="hub-road-pick is-cue" aria-hidden="true"><span class="hub-road-cue">Try a result</span></div>' + own.map(function (g) {
       var opp = roadOpp(road, g), w = roadPick(road, key, g);
       var opt = function (winner, text) {
         return '<button type="button" class="hub-road-opt" data-act="road-pick" data-game="' + esc(gameKey(g)) + '" data-w="' + esc(winner) + '" aria-pressed="' + (w === winner) + '">' + text + '</button>';
