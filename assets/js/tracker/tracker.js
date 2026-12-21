@@ -50,8 +50,8 @@
     myFour: null,
     // Your road: the tree is open, the open branch, a team picked from
     // Who needs what ({ pool, id }), and the last answer each line gave.
-    roadOpen: false,
-    roadPath: null,
+    roadOpen: {}, // per pool and team ("A|TA3", "A|list"): the tree is open
+    roadPath: null, // { key, path }: the open branch, for that road only
     roadTeam: null,
     roadSeen: null,
     sig: '',
@@ -673,7 +673,17 @@
   function roadOwn(road, g) { return g.teamA === road.teamId || g.teamB === road.teamId; }
   function roadOpp(road, g) { return g.teamA === road.teamId ? g.teamB : g.teamA; }
   function roadName(id) { return '<span class="hub-tie-name' + (isMe(id) ? ' is-me' : '') + '">' + esc(teamName(id)) + '</span>'; }
-  function joinAnd(list) { return list.length < 3 ? list.join(' and ') : list.slice(0, -1).join(', ') + ' and ' + list[list.length - 1]; }
+  // "you" for your own team, "they" for a team you're looking at.
+  function roadYou(road) { return road.teamId === state.myTeam; }
+  function youThey(road, you, they) { return roadYou(road) ? you : they; }
+  // "win vs Jack & Rose", "win both (vs Jack & Rose, vs Shrek & Fiona)":
+  // team names hold "&", so a list of them can't be joined with "and".
+  function winText(road, own) {
+    var vs = own.map(function (g) { return 'vs ' + roadName(roadOpp(road, g)); });
+    if (vs.length === 1) return 'win ' + vs[0];
+    return 'win ' + ({ 2: 'both', 3: 'all three' }[vs.length] || 'all ' + vs.length) + ' (' + vs.join(', ') + ')';
+  }
+  function gameName(g) { return roadName(g.teamA) + ' vs ' + roadName(g.teamB); }
 
   // "by 6 or fewer", "by 10 or more", "by 3–5", "by 4"
   function byText(r) {
@@ -700,8 +710,8 @@
     if (node.type === 'margin' && !roadOwn(road, road.games[node.game]) && oneRange(node)) return { w: node.winner, by: oneRange(node) };
     return null;
   }
-  function helpText(h) {
-    return h.by ? 'you need ' + roadName(h.w) + ' to win ' + byText(h.by) : 'root for ' + roadName(h.w);
+  function helpText(road, h) {
+    return h.by ? youThey(road, 'you', 'they') + ' need ' + roadName(h.w) + ' to win ' + byText(h.by) : 'root for ' + roadName(h.w);
   }
 
   // The one-line answer. complete: the line says everything, so there is
@@ -710,19 +720,22 @@
     var name = roadName(road.teamId);
     if (road.status === 'clinched') return { text: name + ' clinched the winners bracket.', complete: true };
     if (road.status === 'out') return { text: name + ' can\u2019t reach the top 3 now.', complete: true };
-    var inText = short ? 'you\u2019re in the winners bracket' : 'you\u2019re in';
+    var they = youThey(road, 'you', 'they');
+    var inText = short ? 'you\u2019re in the winners bracket' : they + '\u2019re in';
     var own = road.games.filter(function (g) { return roadOwn(road, g); });
     var lead = short ? '' : name + ': ';
     var cap = function (s) { return short ? s.charAt(0).toUpperCase() + s.slice(1) : s; };
+    var up = function (s) { return s.charAt(0).toUpperCase() + s.slice(1); };
     if (!own.length) {
       var h = roadHelp(road, road.tree);
-      var ht = h ? helpText(h) : 'you need help';
-      return { text: lead + cap('you\u2019re done playing. ' + ht.charAt(0).toUpperCase() + ht.slice(1) + '.'), complete: false };
+      var ht = up(h ? helpText(road, h) : they + ' need help') + '.';
+      // Home says "Your pool games are done." itself.
+      return { text: short ? ht : lead + they + '\u2019re done playing. ' + ht, complete: false };
     }
     // Follow the "win every game" branch.
     var n = road.tree;
     while (n.type === 'split' && roadOwn(road, road.games[n.game])) n = n.branches[0].node;
-    var win = 'win vs ' + joinAnd(own.map(function (g) { return roadName(roadOpp(road, g)); }));
+    var win = winText(road, own);
     if (short && own.length === 1) win = 'win';
     if (n.type === 'result' && n.result === 'in') {
       var t = road.tree;
@@ -736,14 +749,16 @@
       var allElseOut = own.length === 1 && t.type === 'split' && t.branches[1].node.type === 'result' && t.branches[1].node.result === 'out';
       return { text: lead + cap(win + ' and ' + inText + '.'), complete: allElseOut };
     }
-    if (n.type === 'result' && n.result === 'early') return { text: lead + cap(win + ', then it\u2019s too close to call yet.'), complete: false };
+    if (n.type === 'result' && n.result === 'early') {
+      return { text: lead + cap(win + ', then it\u2019s too close to call until ' + gameName(road.games[n.until]) + ' is played.'), complete: false };
+    }
     var help = roadHelp(road, n);
-    return { text: lead + cap(win + (help ? ' and ' + helpText(help) + '.' : ', then you need help.')), complete: false };
+    return { text: lead + cap(win + (help ? ' and ' + helpText(road, help) + '.' : ', then ' + they + ' need help.')), complete: false };
   }
 
   // A short answer for the "Who needs what" list.
   function roadShort(road) {
-    if (road.status === 'clinched') return 'In';
+    if (road.status === 'clinched') return 'Clinched';
     if (road.status === 'out') return 'Out';
     var own = road.games.filter(function (g) { return roadOwn(road, g); });
     if (!own.length) {
@@ -763,25 +778,28 @@
     return 'Needs help';
   }
 
-  var RESULT_TEXT = { 'in': 'In', out: 'Out', early: 'Too close to call yet', host: 'Host decides' };
+  var RESULT_TEXT = { 'in': 'In', out: 'Out', early: 'Too close to call', host: 'Host decides' };
 
   // The tree. Every row has an id (its path); state.roadPath is the open
   // branch, so only one is open at a time and its ancestors stay open.
-  function roadTree(road) {
+  function roadTree(road, key) {
     var ids = [];
-    var open = state.roadPath || '';
+    var open = roadOpenPath(key);
     var bright = function (id) {
       return !open || open === id || open.indexOf(id + '/') === 0 || id.indexOf(open + '/') === 0;
     };
-    function row(id, label, result, extra) {
-      return '<div class="hub-road-row' + (bright(id) ? '' : ' is-dim') + (extra || '') + '"><span class="hub-road-label">' + label + '</span>' +
-        (result ? '<span class="hub-road-res is-' + (result === 'out' ? 'out' : 'in') + '">' + RESULT_TEXT[result] + '</span>' : '') + '</div>';
+    function row(id, label, result, extra, until) {
+      var dim = bright(id) ? '' : ' is-dim';
+      return '<div class="hub-road-row' + dim + (extra || '') + '"><span class="hub-road-label">' + label + '</span>' +
+        (result ? '<span class="hub-road-res is-' + (result === 'out' ? 'out' : 'in') + '">' + RESULT_TEXT[result] + '</span>' : '') + '</div>' +
+        // Too close to call: say which game will settle it.
+        (result === 'early' && until != null ? '<div class="hub-road-note' + dim + '">Clearer once ' + gameName(road.games[until]) + ' is played</div>' : '');
     }
     function sideLabel(g, w, own) {
       return own ? (w === road.teamId ? 'Win vs ' : 'Lose vs ') + roadName(roadOpp(road, g)) : roadName(w) + ' win';
     }
     function nodeHtml(n, path) {
-      if (n.type === 'result') return row(path + '/r', '', n.result);
+      if (n.type === 'result') return row(path + '/r', '', n.result, '', n.until);
       if (n.type === 'margin') {
         var g = road.games[n.game];
         return n.ranges.map(function (r, i) {
@@ -796,7 +814,7 @@
         var id = path + '/' + n.game + b.winner;
         var label = sideLabel(gm, b.winner, own);
         var c = b.node;
-        if (c.type === 'result') { html += row(id, label, c.result); return; }
+        if (c.type === 'result') { html += row(id, label, c.result, '', c.until); return; }
         if (c.type === 'margin' && c.game === n.game) {
           html += c.ranges.map(function (r, i) { return row(id + '/m' + i, label + ' ' + byText(r), r.result); }).join('');
           return;
@@ -816,15 +834,17 @@
     }
     function tableHtml(n, path) {
       var rg = road.games[n.rows.game], cg = road.games[n.cols.game];
-      var who = function (g, w) {
-        if (w === road.teamId) return 'You win by';
-        if (roadOwn(road, g)) return 'You lose by';
-        return esc(teamName(w)) + ' win by';
+      // Each head names its game: "You lose vs Jack & Rose by".
+      var subj = function (w) { return w === road.teamId && roadYou(road) ? 'You' : roadName(w); };
+      var loser = function (g, w) { return w === g.teamA ? g.teamB : g.teamA; };
+      var who = function (g, w, verb) {
+        if (roadOwn(road, g) && w !== road.teamId) return subj(road.teamId) + ' ' + (verb || 'lose') + ' vs ' + roadName(w) + ' by';
+        return subj(w) + ' win vs ' + roadName(loser(g, w)) + ' by';
       };
       var kinds = n.lines.map(function (l) { return l.cell.kind; }).filter(function (k) { return k !== 'none'; });
       var colHead = who(cg, n.cols.winner);
-      if (kinds.every(function (k) { return k === 'atLeast'; })) colHead = n.cols.winner === road.teamId ? 'You need to win by' : esc(teamName(n.cols.winner)) + ' need';
-      else if (kinds.every(function (k) { return k === 'atMost' || k === 'any'; })) colHead = roadOwn(road, cg) && n.cols.winner !== road.teamId ? 'You can lose by' : colHead;
+      if (kinds.every(function (k) { return k === 'atLeast'; })) colHead = subj(n.cols.winner) + ' need to win vs ' + roadName(loser(cg, n.cols.winner)) + ' by';
+      else if (kinds.every(function (k) { return k === 'atMost' || k === 'any'; }) && roadOwn(road, cg) && n.cols.winner !== road.teamId) colHead = who(cg, n.cols.winner, 'can lose');
       var cell = function (c) {
         if (c.kind === 'any') return 'Any';
         if (c.kind === 'none') return '<span class="is-out">Out</span>';
@@ -854,26 +874,32 @@
     if (picked && picked !== team) {
       html += '<button type="button" class="hub-link hub-road-back" data-act="road-team" data-id="">\u2039 Who needs what</button>';
     }
-    var tree = line.complete ? null : roadTree(road);
-    if (tree && state.roadPath && tree.ids.every(function (id) { return id !== state.roadPath; })) {
+    var key = p + '|' + who;
+    var tree = line.complete ? null : roadTree(road, key);
+    var openPath = roadOpenPath(key);
+    if (tree && openPath && tree.ids.every(function (id) { return id !== openPath; })) {
       // The open branch's game has been played: close it.
       state.roadPath = null;
-      tree = roadTree(road);
+      tree = roadTree(road, key);
     }
-    html += '<p class="hub-road-line" data-road-line="' + esc(p + '|' + who) + '">' + line.text +
-      (tree ? ' <button type="button" class="hub-link hub-road-toggle" data-act="road-toggle" aria-expanded="' + !!state.roadOpen + '">Every way in</button>' : '') + '</p>';
-    if (tree && state.roadOpen) html += '<div class="hub-road-tree">' + tree.html + '</div>';
+    var isOpen = !!state.roadOpen[key];
+    html += '<p class="hub-road-line' + (roadYou(road) ? '' : ' is-other') + '" data-road-line="' + esc('pool|' + key) + '">' + line.text +
+      (tree ? ' <button type="button" class="hub-link hub-road-toggle" data-act="road-toggle" aria-expanded="' + isOpen + '">Every way in</button>' : '') + '</p>';
+    if (tree && isOpen) html += '<div class="hub-road-tree">' + tree.html + '</div>';
     return html + '</div>';
   }
 
   // No team picked (or yours is in another pool): one short row per team.
   function roadList(p) {
-    var html = '<div class="hub-road"><p class="hub-road-line is-list"><button type="button" class="hub-link hub-road-toggle" data-act="road-toggle" aria-expanded="' + !!state.roadOpen + '">Who needs what</button></p>';
-    if (state.roadOpen) {
+    var isOpen = !!state.roadOpen[p + '|list'];
+    var html = '<div class="hub-road" data-road="' + esc(p + '|list') + '"><p class="hub-road-line is-list"><button type="button" class="hub-link hub-road-toggle" data-act="road-toggle" aria-expanded="' + isOpen + '">Who needs what</button></p>';
+    if (isOpen) {
       html += '<div class="hub-road-tree">' + D.standings[p].rows.map(function (r) {
         var road = roadFor(p, r.teamId);
-        return '<button type="button" class="hub-road-row is-tap is-team" data-act="road-team" data-id="' + esc(r.teamId) + '" data-pool="' + esc(p) + '">' +
-          '<span class="hub-road-label">' + roadName(r.teamId) + '</span><span class="hub-road-res is-' + (road.status === 'out' ? 'out' : 'in') + '">' + roadShort(road) + '</span></button>';
+        var cells = '<span class="hub-road-label">' + roadName(r.teamId) + '</span><span class="hub-road-res is-' + (road.status === 'out' ? 'out' : road.status === 'clinched' ? 'in is-settled' : 'in') + '">' + roadShort(road) + '</span>';
+        // Clinched or out: the row says it all, so there is nothing to open.
+        if (road.status !== 'open') return '<div class="hub-road-row is-team">' + cells + '</div>';
+        return '<button type="button" class="hub-road-row is-tap is-team" data-act="road-team" data-id="' + esc(r.teamId) + '" data-pool="' + esc(p) + '">' + cells + '</button>';
       }).join('') + '</div>';
     }
     return html + '</div>';
@@ -882,11 +908,22 @@
   // Home: the same answer inside Your next game, for a pool game.
   function roadHomeLine(gv) {
     if (!gv || gv.row.stage !== 'pool' || !state.myTeam || !roadShown(gv.row.pool)) return '';
-    var road = roadFor(gv.row.pool, state.myTeam);
-    var line = roadLine(road, true);
-    return '<p class="hub-road-line is-home" data-road-line="' + esc(gv.row.pool + '|' + state.myTeam) + '">' + line.text +
-      (line.complete ? '' : ' ' + viewLink(gv.row.pool, 'Every way in', 'Every way in: open Pool ' + gv.row.pool, '.hub-road').replace('data-act="tab"', 'data-act="tab" data-road-open="1"')) + '</p>';
+    return roadHomeP(gv.row.pool, '');
   }
+  function roadHomeP(p, extra) {
+    var road = roadFor(p, state.myTeam);
+    var line = roadLine(road, true);
+    // Its own key: the pool page words the same answer differently.
+    return '<p class="hub-road-line is-home' + extra + '" data-road-line="' + esc('home|' + p + '|' + state.myTeam) + '">' + line.text +
+      (line.complete ? '' : ' ' + viewLink(p, 'Every way in', 'Every way in: open Pool ' + p, '.hub-road').replace('data-act="tab"', 'data-act="tab" data-road-open="' + esc(p + '|' + state.myTeam) + '"')) + '</p>';
+  }
+  // Home, when your pool games are done but the pool isn't: where that leaves you.
+  function roadDoneLine(teamId) {
+    var t = D.teamById[teamId];
+    if (!t || teamId !== state.myTeam || !roadShown(t.pool)) return '';
+    return roadHomeP(t.pool, ' is-done');
+  }
+  function roadOpenPath(key) { return state.roadPath && state.roadPath.key === key ? state.roadPath.path : ''; }
 
   // When a score changes your answer, the line glows once.
   function flashRoad() {
@@ -895,6 +932,7 @@
       var k = el.getAttribute('data-road-line');
       var text = el.textContent.replace(/Every way in$/, '').trim();
       seen[k] = text;
+      // Glow only when the answer itself changed since this line was last drawn.
       if (state.roadSeen && state.roadSeen[k] !== undefined && state.roadSeen[k] !== text && !reduceMotion.matches) el.classList.add('is-fresh');
     });
     state.roadSeen = Object.assign(state.roadSeen || {}, seen);
@@ -1124,8 +1162,9 @@
     if (!gv) {
       // Out of games: once the bracket run is over, say how it ended.
       var done = state.tournament.pools_finalized && D.seeds && D.seeds.ready && bracketOutcome(teamId);
+      var roadDone = done ? '' : roadDoneLine(teamId);
       return '<div class="hub-panel hub-next"><h3>' + (done ? 'Your result' : 'Your next game') + '</h3>' +
-        '<p>' + esc(noNextGameText(teamId)) + '</p></div>';
+        (roadDone ? '<p>Your pool games are done.</p>' + roadDone : '<p>' + esc(noNextGameText(teamId)) + '</p>') + '</div>';
     }
     var html = '<div class="hub-panel hub-next"><h3>Your next game</h3>';
     var opp = isMe(gv.teamA) ? gv.teamB : gv.teamA;
@@ -2885,7 +2924,7 @@
     var act = btn.getAttribute('data-act');
     if (act === 'tab') {
       state.poolMenu = false;
-      if (btn.getAttribute('data-road-open')) { state.roadOpen = true; state.roadTeam = null; }
+      if (btn.getAttribute('data-road-open')) { state.roadOpen[btn.getAttribute('data-road-open')] = true; state.roadTeam = null; }
       goTo(btn.getAttribute('data-view'));
       renderTabbar();
       var to = btn.getAttribute('data-scroll') && root.querySelector(btn.getAttribute('data-scroll'));
@@ -2904,21 +2943,24 @@
     } else if (act === 'save') {
       saveEntry();
     } else if (act === 'road-toggle') {
-      state.roadOpen = !state.roadOpen;
-      if (!state.roadOpen) state.roadPath = null;
+      var rk = btn.closest('[data-road]').getAttribute('data-road');
+      state.roadOpen[rk] = !state.roadOpen[rk];
+      if (!state.roadOpen[rk] && state.roadPath && state.roadPath.key === rk) state.roadPath = null;
       render();
     } else if (act === 'road-branch') {
       // One branch open at a time; tapping an open one closes it.
       var bp = btn.getAttribute('data-path');
-      var wasOpen = state.roadPath === bp || (state.roadPath || '').indexOf(bp + '/') === 0;
-      state.roadPath = wasOpen ? roadParent(bp) : bp;
+      var bk = btn.closest('[data-road]').getAttribute('data-road');
+      var cur = roadOpenPath(bk);
+      var wasOpen = cur === bp || cur.indexOf(bp + '/') === 0;
+      var np = wasOpen ? roadParent(bp) : bp;
+      state.roadPath = np ? { key: bk, path: np } : null;
       focusAfterRender = '[data-path="' + bp.replace(/"/g, '') + '"]';
       render();
     } else if (act === 'road-team') {
       var tid = btn.getAttribute('data-id');
       state.roadTeam = tid ? { pool: btn.getAttribute('data-pool'), id: tid } : null;
-      state.roadPath = null;
-      state.roadOpen = !!tid;
+      if (tid) state.roadOpen[btn.getAttribute('data-pool') + '|' + tid] = true;
       render();
     } else if (act === 'left-toggle') {
       var lp = btn.getAttribute('data-pool');

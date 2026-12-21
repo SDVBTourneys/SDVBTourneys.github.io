@@ -850,6 +850,10 @@ html.hub-modal-open .hub-toast { visibility: hidden; }
 .hub-road-line.is-list { font-size: 0.92em; }
 .hub-road-line.is-home { margin: 0.7em 0 0; font-size: 0.85em; color: var(--mute); }
 .hub-road-line.is-fresh { animation: hub-fresh-acc 1.6s ease-out; }
+/* Someone else's road: the app's blue, since orange means you. */
+.hub-road-line.is-fresh.is-other { animation-name: hub-fresh-sys; }
+/* Home, once your pool games are done: the answer is the news. */
+.hub-road-line.is-home.is-done { margin-top: 0.3em; font-size: 1em; color: #fff; }
 .hub .hub-road-line button.hub-link, .hub .hub-road-line .hub-link {
   display: inline; min-height: 0; padding: 0; line-height: inherit; white-space: nowrap;
   text-decoration: underline; text-underline-offset: 0.25em; text-decoration-color: rgba(111, 156, 255, 0.6);
@@ -872,7 +876,12 @@ html.hub-modal-open .hub-toast { visibility: hidden; }
 .hub button.hub-road-row:hover { background: none; }
 .hub button.hub-road-row:active { transform: none; }
 .hub button.hub-road-row:focus-visible { outline: 2px solid var(--sys); outline-offset: 2px; }
-.hub-road-res { flex: none; text-align: right; }
+.hub-road-label { flex: 1 1 auto; min-width: 0; }
+.hub-road-res { flex: 0 1 auto; min-width: 0; text-align: right; }
+.hub-road-res.is-settled { font-weight: 600; }
+/* Too close to call: which game settles it, under the row. */
+.hub-road-note { margin: -0.3em 0 0.4em; font-size: 13px; line-height: 1.35; color: var(--mute); text-align: right; }
+.hub-road-note .hub-tie-name { color: inherit; }
 .hub-road-res.is-out { color: var(--mute); }
 .hub-road-res.is-more { color: var(--sys); text-decoration: underline; text-underline-offset: 0.25em; text-decoration-color: rgba(111, 156, 255, 0.6); }
 .hub-road-res.is-more::after { content: '\25BE'; display: inline-block; margin-left: 0.3em; font-size: 0.85em; text-decoration: none; }
@@ -881,6 +890,8 @@ html.hub-modal-open .hub-toast { visibility: hidden; }
 .hub-road-tree > .hub-road-group:first-child { margin-top: 0; }
 .hub-road-kids { margin-left: 0.35em; padding-left: 1em; border-left: 1px solid var(--line); }
 .hub-road-kids.is-open { border-left-color: var(--sys); }
+/* Deeper levels indent less, so small phones keep room for the results. */
+.hub-road-kids .hub-road-kids { margin-left: 0.2em; padding-left: 0.7em; }
 .hub-road-head { padding-top: 0.5em; font-size: 13px; color: var(--mute); }
 .hub-road-head .hub-tie-name { color: inherit; }
 /* Rows outside the open branch step back, so its path reads top to bottom. */
@@ -889,6 +900,13 @@ html.hub-modal-open .hub-toast { visibility: hidden; }
 .hub-road-row.is-dim .hub-road-res.is-more { color: var(--mute); text-decoration-color: var(--line); }
 .hub-road-row.is-team .hub-tie-name { color: #fff; }
 .hub-road-row.is-team .hub-tie-name.is-me { color: var(--acc); }
+/* "Who needs what" rows open that team's road: blue, like the tree's openers. */
+.hub-road-row.is-team { min-height: 44px; }
+button.hub-road-row.is-team .hub-road-res {
+  color: var(--sys); text-decoration: underline; text-underline-offset: 0.25em; text-decoration-color: rgba(111, 156, 255, 0.6);
+}
+button.hub-road-row.is-team .hub-road-res::after { content: '\203A'; display: inline-block; margin-left: 0.35em; text-decoration: none; }
+/* Settled answers (Clinched bold, Out muted) are plain text: nothing to open. */
 .hub .hub-road-back { margin-bottom: 0.2em; }
 .hub table.hub-road-table { width: 100%; margin: 0.3em 0 0.7em; border-collapse: collapse; font-size: 14px; border: 0; }
 .hub table.hub-road-table thead { border: 0; }
