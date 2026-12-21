@@ -1061,13 +1061,13 @@
 
   // Where margins decide it: the team ends level on wins with two or more
   // others, ranked by point difference in games between them. Shortcuts
-  // first, then the tie itself, so a player can work out the rest:
+  // first, then the tie itself, so a player can work out the rest (the
+  // games still to play between them are the ones named above it):
   //   Beat Homer & Marge by 8 or more and you're in, whatever else happens.
   //   3-way tie on wins: the top 2 go through, by point difference in games between them.
   //     Shrek & Fiona   +4
   //     Jim & Pam        0
   //     Jack & Rose     −4
-  //   Still to play: you beat Jim & Pam · Jim & Pam beats Jack & Rose
   function pointsTable(road, n) {
     var rg = road.games[n.rows.game];
     var T = function (you, they) { return youThey(road, you, they); };
@@ -1107,13 +1107,6 @@
         '<div class="hub-road-tie">' + tied.map(function (id) {
           return '<div class="hub-road-tie-row"><span>' + roadName(id) + '</span><span class="hub-road-tie-n">' + sign(n.diff[id]) + '</span></div>';
         }).join('') + '</div>';
-      var cond = function (g, w) {
-        var l = other(g, w);
-        if (w === road.teamId) return T('you', 'they') + ' beat ' + roadName(l);
-        if (l === road.teamId) return roadName(w) + ' beats ' + T('you', 'them');
-        return roadName(w) + ' beats ' + roadName(l);
-      };
-      html += p('Still to play: ' + [n.rows, n.cols].map(function (v) { return '<span class="hub-road-cond">' + cond(road.games[v.game], v.winner) + '</span>'; }).join(' \u00b7 '), ' is-ex');
     }
     return html + '</div>';
   }
