@@ -624,7 +624,7 @@
       if (cut && r.rank === 4) {
         html += '<tr class="hub-cut-row"><td colspan="4">' + cutLabel(!st.complete) + '</td></tr>';
       }
-      html += '<tr class="' + cls + '"><td>' + (started ? r.rank : '\u2013') + '</td><td class="hub-team">' + esc(teamName(r.teamId)) + markHtml(p, r.teamId) + '</td><td class="num">' + record(r) + '</td><td class="num">' +
+      html += '<tr class="' + cls + '"><td>' + (started ? r.rank : '\u2013') + '</td><td class="hub-team">' + markHtml(p, r.teamId) + esc(teamName(r.teamId)) + markSr(p, r.teamId) + '</td><td class="num">' + record(r) + '</td><td class="num">' +
         signed(r.diff) + '</td></tr>';
     });
     html += '</tbody></table>' + marksKey([p]) + poolTieNotes(p) + pendingNote('pool', p);
@@ -633,7 +633,7 @@
 
   // ------------------------------------------------------------ standings marks
   //
-  // Sports-table marks next to a team once its place is settled while games
+  // Sports-table marks in front of a team once its place is settled while games
   // are still left: x clinched the winners bracket, e out of it, z for
   // a clinched 1st place (pool winners get a first-round bye). Shown when
   // the road is (4 or fewer games left), with a key listing only the marks
@@ -658,10 +658,19 @@
     return marks;
   }
 
-  function markHtml(p, teamId) {
+  // Newspaper style, before the name: "x-Jack & Rose". Screen readers hear
+  // the meaning after the name instead (markSr).
+  function markOf(p, teamId) {
     var k = poolMarksFor(p)[teamId];
-    var m = k && MARKS.filter(function (x) { return x.key === k; })[0];
-    return m ? '<span class="hub-mark"><span aria-hidden="true">' + m.sym + '</span><span class="hub-sr">, ' + m.text.toLowerCase() + '</span></span>' : '';
+    return k && MARKS.filter(function (x) { return x.key === k; })[0];
+  }
+  function markHtml(p, teamId) {
+    var m = markOf(p, teamId);
+    return m ? '<span class="hub-mark" aria-hidden="true">' + m.sym + '-</span>' : '';
+  }
+  function markSr(p, teamId) {
+    var m = markOf(p, teamId);
+    return m ? '<span class="hub-sr">, ' + m.text.toLowerCase() + '</span>' : '';
   }
 
   // The key under a table: one line per mark that the table shows.
@@ -1361,10 +1370,12 @@
   }
 
   // "Homer" over "& Marge"; a name without "&" stays as it is.
-  function stackedName(id) {
+  // pre: html to put before the name (a standings mark).
+  function stackedName(id, pre) {
     var name = teamName(id), at = name.indexOf(' & ');
-    if (at < 0) return esc(name);
-    return '<span class="hub-ap-line">' + esc(name.slice(0, at)) + '</span>' +
+    pre = pre || '';
+    if (at < 0) return pre + esc(name);
+    return '<span class="hub-ap-line">' + pre + esc(name.slice(0, at)) + '</span>' +
       '<span class="hub-ap-line"><span class="hub-ap-amp">&amp;</span> ' + esc(name.slice(at + 3)) + '</span>';
   }
 
@@ -1428,8 +1439,9 @@
         var c = started[p] ? cut : '';
         if (!r) { html += '<td' + c + '></td>'; return; }
         var me = state.myTeam && isMe(r.teamId);
-        html += '<td' + c + '><span class="hub-ap-team' + (me ? ' is-me' : '') + '">' + (POOLS.length > 2 ? stackedName(r.teamId) : esc(teamName(r.teamId))) + '</span>' +
-          (started[p] ? '<span class="hub-ap-rec">' + record(r) + ' · ' + signed(r.diff) + markHtml(p, r.teamId) + '</span>' : '') + '</td>';
+        html += '<td' + c + '><span class="hub-ap-team' + (me ? ' is-me' : '') + '">' + (POOLS.length > 2 ? stackedName(r.teamId, markHtml(p, r.teamId)) : markHtml(p, r.teamId) + esc(teamName(r.teamId))) +
+          markSr(p, r.teamId) + '</span>' +
+          (started[p] ? '<span class="hub-ap-rec">' + record(r) + ' · ' + signed(r.diff) + '</span>' : '') + '</td>';
       });
       html += '</tr>';
       if (i === 2 && hasCut()) html += apCutRow([anyStarted].concat(POOLS.map(function (p) { return started[p]; })));
