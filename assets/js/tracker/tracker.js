@@ -495,7 +495,7 @@
     if (how === 'head-to-head' && ids.length === 2) {
       var m = gameBetween(ids[0], ids[1], games);
       var hi = m ? Math.max(m.score_a, m.score_b) : '', lo = m ? Math.min(m.score_a, m.score_b) : '';
-      return tieName(ids[0]) + ' beat ' + tieName(ids[1]) + (m ? ' ' + hi + '\u2013' + lo : '') + '.';
+      return tieName(ids[0]) + ' beat <span class="hub-nw">' + tieName(ids[1]) + (m ? ' ' + hi + '\u2013' + lo : '') + '.</span>';
     }
     if (how === 'manual') return 'Host decided: ' + ids.map(tieName).join(', then ') + '.';
     if (how === 'unresolved') {
@@ -562,23 +562,39 @@
   function record(r) { return r.w + '\u2013' + r.l; }
   function signed(n) { return n > 0 ? '+' + n : n < 0 ? '\u2212' + (-n) : '0'; }
 
-  // The tiebreak rules, one tap away under the table instead of always shown.
-  // Its open state survives the page being rebuilt by a refresh.
-  function howTies() {
-    return '<details class="hub-how" data-how="ties"' + (state.howOpen ? ' open' : '') + '><summary>How ties are broken</summary>' +
-      '<p>Two teams: Head-to-Head<br>Three or more teams: Ranked by point differential among tied teams<br>' +
-      'Host settles any ties that the tie rules can\u2019t</p></details>' + howSeeds();
+  // One dropdown under the table: the pool's tie notes (pool page), the tie
+  // rules and how seeding works. The summary says how many ties there are,
+  // so a tie is never hidden without a hint. p: the pool (pool page), or
+  // none (Home All pools, rules only). Its open state survives a refresh.
+  var TIE_RULES = '<p>Two teams: Head-to-Head<br>Three or more teams: Ranked by point differential among tied teams<br>' +
+    'Host settles any ties that the tie rules can\u2019t</p>';
+  function poolTieCount(p) {
+    if (!poolStarted(p)) return 0;
+    return runs(D.standings[p].rows, function (r) { return r.w + '-' + r.l; }).filter(function (g) { return g.length > 1; }).length;
+  }
+  function howTies(p) {
+    var seeds = howSeedsBody();
+    var notes = p ? poolTieNotes(p) : '';
+    var n = p ? poolTieCount(p) : 0;
+    var live = p && !D.standings[p].complete;
+    var count = n ? (n === 1 ? '1 tie' : n + ' ties') + (live ? ' for now' : '') : '';
+    var html = '<details class="hub-how hub-how-all" data-how="ties"' + (state.howOpen ? ' open' : '') + '><summary>' +
+      '<span class="hub-how-l">' + (seeds ? 'Ties and seeding' : 'How ties are broken') + '</span>' +
+      (count ? '<span class="hub-how-n">' + count + '</span>' : '') + '</summary>';
+    if (notes) html += '<p class="hub-how-h">Ties</p>' + notes;
+    html += (notes || seeds ? '<p class="hub-how-h">How ties are broken</p>' : '') + TIE_RULES;
+    if (seeds) html += '<p class="hub-how-h">How seeding works</p>' + seeds;
+    return html + '</details>';
   }
 
   // How teams from different pools are put in seed order. Point diff shows
   // only where it decides a seed: teams on the same place and the same wins.
-  function howSeeds() {
+  function howSeedsBody() {
     if (isSwiss() || isCaptains()) return '';
-    var html = '<details class="hub-how" data-how="seeds"' + (state.seedOpen ? ' open' : '') + '><summary>How seeding works</summary>' +
-      '<p>Pool winners are seeds 1\u20134 and get a bye, runners-up 5\u20138, third place 9\u201312. ' +
+    var html = '<p>Pool winners are seeds 1\u20134 and get a bye, runners-up 5\u20138, third place 9\u201312. ' +
       'Teams on the same place are ordered by wins, then point diff in all their pool games, then fewest points allowed.</p>';
     var done = POOLS.every(function (p) { return D.standings[p] && D.standings[p].complete; });
-    if (!done) return html + '<p>The seeds are shown here once every pool is finished.</p></details>';
+    if (!done) return html + '<p>The seeds are shown here once every pool is finished.</p>';
     var names = ['Pool winners', 'Runners-up', 'Third place'];
     for (var place = 1; place <= 3; place++) {
       var entries = POOLS.map(function (p) {
@@ -591,7 +607,7 @@
         return 'Seed ' + ((place - 1) * 4 + i + 1) + ' ' + tieName(e.teamId) + ' ' + e.w + ' wins' + (tied ? ', ' + signed(e.diff) : '');
       }).join('<br>') + '</p>';
     }
-    return html + '</details>';
+    return html;
   }
 
   // A link that switches page. scrollTo: a selector for an element to bring
@@ -653,10 +669,10 @@
       }
       html += '<tr class="' + cls + '"><td>' + (started ? r.rank : '\u2013') + '</td><td class="hub-team">' + markHtml(p, r.teamId) + esc(teamName(r.teamId)) + markSr(p, r.teamId) + '</td><td class="num">' + record(r) + '</td></tr>';
     });
-    html += '</tbody></table>' + marksKey([p]) + poolTieNotes(p) + pendingNote('pool', p);
+    html += '</tbody></table>' + marksKey([p]) + (withHow ? '' : poolTieNotes(p)) + pendingNote('pool', p);
     // The tie and seeding notes explain the table, so they stay right under
     // it; what your team needs comes after them.
-    return html + (withHow ? howTies() + roadBlock(p) : '');
+    return html + (withHow ? howTies(p) + roadBlock(p) : '');
   }
 
   // ------------------------------------------------------------ standings marks

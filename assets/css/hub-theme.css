@@ -1028,3 +1028,17 @@ button.hub-road-row.is-team .hub-road-res::after { content: '\203A'; display: in
   #hub-root h3.hub-h3-count, #hub-root h3.hub-bracket-title, #hub-root .hub-view > h3:not(.hub-h3-count), #hub-root h3 > .hub-h-link { font-size: 1.03rem; }
   #hub-root .hub-court-teams > span { font-size: inherit; }
 }
+
+/* One "Ties and seeding" dropdown under a pool table: the summary carries
+   the tie count in muted text; inside, small white heads split the tie
+   notes, the tie rules and seeding. Names and scores never break apart. */
+.hub .hub-tie-name, .hub .hub-nw { white-space: nowrap; }
+.hub details.hub-how-all summary { text-decoration: none; flex-wrap: wrap; column-gap: 0.6em; }
+.hub details.hub-how-all summary::after, .hub details.hub-how-all[open] summary::after { content: none; }
+.hub details.hub-how-all .hub-how-l { text-decoration: underline; text-underline-offset: 0.25em; text-decoration-color: rgba(111, 156, 255, 0.6); }
+.hub details.hub-how-all .hub-how-l::after { content: '\25BE'; display: inline-block; margin-left: 0.35em; font-size: 0.85em; text-decoration: none; }
+.hub details.hub-how-all[open] .hub-how-l::after { content: '\25B4'; }
+.hub details.hub-how-all summary span.hub-how-n { color: var(--mute); text-decoration: none; }
+.hub details.hub-how-all p.hub-how-h { margin: 0.5em 0 0.15em; color: #fff; font-size: 0.85em; }
+.hub details.hub-how-all p.hub-how-h:first-of-type { margin-top: 0; }
+.hub details.hub-how-all .hub-legend.hub-tie { margin: 0 0 0.35em; font-size: 0.92em; }
