@@ -237,6 +237,7 @@
    * matches (own games first, then the rest in schedule order), status is
    * 'clinched', 'out' or 'open', and tree is one of:
    *   { type: 'result', result: 'in' | 'out' | 'early' | 'host' }
+   *     (an 'early' result has until: the game after which it can be told)
    *   { type: 'split', game: i, branches: [{ winner, node }, ...] }  (best first)
    *   { type: 'margin', game: i, winner, ranges: [{ from, to, result }] }
    *   { type: 'table', rows: { game, winner }, cols: { game, winner },
@@ -297,7 +298,11 @@
         if (level.indexOf(m.teamA) !== -1 && level.indexOf(m.teamB) !== -1) vars.push(i);
       });
       if (!vars.length) return { type: 'result', result: place(winners, fixed) };
-      if (vars.length > 2) return { type: 'result', result: 'early' };
+      if (vars.length > 2) {
+        // Once the first of these games is played it can be worked out.
+        var until = vars.slice().sort(function (x, y) { return matches.indexOf(games[x]) - matches.indexOf(games[y]); })[0];
+        return { type: 'result', result: 'early', until: until };
+      }
       var span = MARGIN_MAX - MARGIN_MIN + 1;
       var grid = [];
       for (var a = 0; a < span; a++) {

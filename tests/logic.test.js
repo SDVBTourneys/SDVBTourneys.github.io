@@ -341,6 +341,26 @@ test('poolRoad never disagrees with the standings (random pools)', () => {
   assert.ok(checked > 1000, 'checked ' + checked);
 });
 
+test('poolRoad: "too close to call" names the next game that settles it', () => {
+  // Every early leaf points at a game still to play.
+  let seed = 5, early = 0;
+  const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+  const visit = (road, n, now) => {
+    if (n.type === 'split') return n.branches.forEach((b) => visit(road, b.node, now));
+    if (n.type !== 'result' || n.result !== 'early') return;
+    early++;
+    assert.ok(Number.isInteger(n.until) && road.games[n.until], 'until is a remaining game');
+    assert.ok(!Number.isInteger(road.games[n.until].scoreA));
+  };
+  for (let t = 0; t < 200; t++) {
+    const sched = L.generatePoolSchedule(TEAMS, 1).map((x) => ({ teamA: x.teamA, teamB: x.teamB, scoreA: null, scoreB: null }));
+    const left = 3 + Math.floor(rnd() * 2);
+    sched.slice(0, 10 - left).forEach((m) => { const lo = Math.floor(rnd() * 20); Object.assign(m, rnd() < 0.5 ? { scoreA: 21, scoreB: lo } : { scoreA: lo, scoreB: 21 }); });
+    for (const team of TEAMS) { const road = L.poolRoad(TEAMS, sched, team); visit(road, road.tree, sched); }
+  }
+  assert.ok(early > 0, 'some early results were found');
+});
+
 
 // ---------------------------------------------------------------------------
 // Cross-pool ranking
