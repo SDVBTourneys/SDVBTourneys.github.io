@@ -850,7 +850,7 @@ html.hub-modal-open .hub-toast { visibility: hidden; }
 .hub-road { margin: 0.1em 0 1.2em; }
 .hub-road-line { margin: 0.3em 0; line-height: 1.45; color: #fff; }
 .hub-road-line.is-list { font-size: 0.92em; }
-.hub-road-line.is-home { margin: 0.7em 0 0; font-size: 0.85em; color: var(--mute); }
+.hub-road-line.is-home { margin: 0.7em 0 0; font-size: 1em; color: #fff; }
 .hub-road-line.is-fresh { animation: hub-fresh-acc 1.6s ease-out; }
 /* Arriving from Every way in on Home or My team: your road flashes orange
    once (after the scroll settles), then fades back to plain. */
@@ -928,7 +928,9 @@ button.hub-road-row.is-team .hub-road-res::after { content: '\203A'; display: in
 .hub-road-ans > .is-fresh { animation: hub-fresh-acc 1.6s ease-out; }
 .hub-road-ways { margin-left: 0.3em; padding-left: 0.9em; border-left: 1px solid var(--line); }
 .hub-road-ways .hub-road-row { padding: 0.3em 0; }
-.hub-road-ways .hub-road-row .hub-road-res { white-space: nowrap; flex-shrink: 0; }  /* the label wraps instead, so "Win by 10+" never runs past the edge */
+/* A result never squeezes its label: short ones stay on one line, long ones
+   ("In if Shrek & Fiona win by 7+") wrap within half the row. */
+.hub-road-ways .hub-road-row .hub-road-res { flex-shrink: 0; max-width: 50%; white-space: normal; overflow-wrap: break-word; }
 .hub-road-points { padding: 0.1em 0 0.6em; }
 .hub .hub-road-rule { margin: 0; padding: 0.3em 0; line-height: 1.35; }
 .hub .hub-road-rule b { font-weight: 600; }
@@ -953,3 +955,63 @@ button.hub-road-row.is-team .hub-road-res::after { content: '\203A'; display: in
 .hub .hub-legend.hub-marks-key { margin: 0.6em 0 0; font-size: 14px; line-height: 1.6; }
 .hub .hub-mark-line { display: block; }
 .hub .hub-mark-sym { display: inline-block; min-width: 1.2em; color: #fff; }
+
+/* Your road: a game's name ("Homer & Marge vs Shrek & Fiona") is a quiet
+   heading, so the ways it can go under it carry the weight. The rows under
+   "What needs to happen" need no rail of their own: only each game's
+   outcomes and an opened branch get one. */
+.hub-road-row.is-group .hub-road-label, .hub-road-row.is-group .hub-tie-name:not(.is-me) { font-size: 13px; color: var(--mute); }
+.hub-road-ans > .hub-road-ways { margin-left: 0; padding-left: 0; border-left: 0; }
+
+/* Phones: the tournament name is the title, on the same row as the close
+   button. "Tournament Hub" stays for screen readers. */
+@media (max-width: 736px) {
+  #main article#hub { padding-top: 1.15rem; }
+  #main article#hub > h2.major {
+    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0;
+    overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+  }
+  #hub .hub-banner { margin-top: 0; padding-right: 2.6rem; min-height: 2.4rem; display: flex; align-items: center; }
+}
+
+/* Records and places line up in All pools. */
+.hub table.hub-ap { font-variant-numeric: tabular-nums; }
+
+/* My team's Pool value is one letter: its tap zone is at least 44px wide too. */
+.hub .hub-me-stats dd .hub-link::before, .hub .hub-next-label .hub-link::before {
+  left: 50%; right: auto; width: max(44px, calc(100% + 0.8em)); transform: translate(-50%, -50%);
+}
+
+/* Phones: one type scale. Nested ems had drifted into a dozen sizes between
+   12 and 15px; every text now sits on one of four steps, in rem so they
+   shrink together on the smallest phones: labels and small meta (12.5px
+   on most phones), secondary (13.5px), body and the spaced-caps section
+   heads (15px), larger for titles. The tab bar keeps its own size so its
+   labels still fit on a 320px screen. */
+@media (max-width: 736px) {
+  /* labels and small meta */
+  #hub-root .hub-champ-label, #hub-root .hub-ap-sub, #hub-root .hub-ap-rec, #hub-root table.hub-ap tbody th,
+  #hub-root .hub-cut-in, #hub-root .hub-cut-in > span:not(.hub-cut-if),
+  #hub-root .hub-sl-no, #hub-root .hub-sl-no > span, #hub-root .hub-tag, #hub-root .hub-sort-btn,
+  #hub-root .hub-sub-label, #hub-root .hub-tree-head, #hub-root .hub-tree-head > span, #hub-root .hub-tree-court,
+  #hub-root .hub-tree-feed, #hub-root .hub-tree-nav-title, #hub-root .hub-court-label,
+  #hub-root .hub-sg-cols .hub-sg-c, #hub-root .hub-sw-title, #hub-root .hub-sw-title > span,
+  #hub-root .hub-h3-count > span, #hub-root .hub-sl-score, #hub-root button.hub-sl-score,
+  #hub-root .hub-other-label, #hub-root .hub-panel > h3, #hub-root .hub-me-label, #hub-root .hub-me-stats dt,
+  #hub-root .hub-pool-line-head, #hub-root .hub-pool-line-head > span, #hub-root .hub-ap-name,
+  #hub-root button.hub-btn-score, #hub-root .hub-panel > button.hub-btn { font-size: max(12px, 0.85rem); }
+  /* secondary text */
+  #hub-root .hub-sl-foot, #hub-root .hub-sg-rank, #hub-root .hub-sg-nums .hub-sg-c,
+  #hub-root .hub-road-cue, #hub-root .hub-road-head, #hub-root .hub-road-row.is-group .hub-road-label,
+  #hub-root .hub-road-row.is-group .hub-tie-name:not(.is-me), #hub-root .hub-cut-if, #hub-root .hub-legend,
+  #hub-root .hub-legend.hub-marks-key, #hub-root .hub-change-team, #hub-root .hub-game-no, #hub-root .hub-tree-team,
+  #hub-root .hub-tree-team .hub-name, #hub-root .hub-tree-team .hub-score, #hub-root .hub-slot, #hub-root .hub-how > summary,
+  #hub-root .hub-how > p, #hub-root .hub-road-line.is-list, #hub-root .hub-pool-line-top, #hub-root .hub-sl-vs,
+  #hub-root .hub-court-no, #hub-root .hub-court-teams { font-size: 0.92rem; }
+  #hub-root .hub-legend .hub-tie-name, #hub-root .hub-change-team .hub-link, #hub-root .hub-road-line.is-list .hub-link,
+  #hub-root .hub-pool-line-top > span, #hub-root .hub-how .hub-tie-name, #hub-root .hub-how .hub-seed-h { font-size: inherit; }
+  /* body, and the spaced-caps section heads */
+  #hub-root .hub-ap-line,
+  #hub-root h3.hub-h3-count, #hub-root h3.hub-bracket-title, #hub-root .hub-view > h3:not(.hub-h3-count), #hub-root h3 > .hub-h-link { font-size: 1.03rem; }
+  #hub-root .hub-court-teams > span { font-size: inherit; }
+}
