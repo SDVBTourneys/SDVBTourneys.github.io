@@ -242,7 +242,8 @@
    *   { type: 'margin', game: i, winner, ranges: [{ from, to, result }] }
    *   { type: 'table', rows: { game, winner }, cols: { game, winner },
    *     lines: [{ from, to, cell: { kind, n } }] }
-   *     kind: 'any', 'none', 'atLeast' (n+), 'atMost' (n or fewer)
+   *     kind: 'any', 'none', 'atLeast' (n+), 'atMost' (n or fewer),
+   *     'between' (n to m), 'mixed' (no single run of margins)
    * i indexes games. Margins run 2..21; to = 21 means "or more".
    */
   var MARGIN_MIN = 2;
@@ -356,6 +357,8 @@
       if (ins.length === row.length) return { kind: 'any' };
       if (contiguous && ins[ins.length - 1] === MARGIN_MAX) return { kind: 'atLeast', n: ins[0] };
       if (contiguous && ins[0] === MARGIN_MIN) return { kind: 'atMost', n: ins[ins.length - 1] };
+      // A window in the middle: too small and too big a margin both fail.
+      if (contiguous) return { kind: 'between', n: ins[0], m: ins[ins.length - 1] };
       return { kind: 'mixed' };
     }
 
@@ -454,7 +457,7 @@
   function roadMarginRule(node) {
     var pts = [];
     node.lines.forEach(function (l) { for (var x = l.from; x <= l.to; x++) pts.push({ x: x, cell: l.cell }); });
-    if (pts.some(function (p) { return p.cell.kind === 'mixed'; })) return null;
+    if (pts.some(function (p) { return p.cell.kind === 'mixed' || p.cell.kind === 'between'; })) return null;
     var kinds = pts.map(function (p) { return p.cell.kind; }).filter(function (k) { return k === 'atMost' || k === 'atLeast'; });
     if (!kinds.length || kinds.some(function (k) { return k !== kinds[0]; })) return null;
     var kind = kinds[0];

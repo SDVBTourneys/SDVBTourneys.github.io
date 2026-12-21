@@ -53,7 +53,6 @@
     roadOpen: {}, // per pool and team ("A|TA3", "A|list"): the tree is open
     roadPicks: {}, // per road ("A|TA3"): { 'teamA|teamB': picked winner }
     roadPoints: null, // { key, id }: the open points table, one at a time
-    roadSlide: {}, // per points slider: the margin it is set to
     roadMore: {}, // per road: which nested branches are open
     roadTeam: null,
     roadSeen: null,
@@ -984,7 +983,7 @@
       var isOpen = open === id;
       return '<button type="button" class="hub-road-row is-tap" data-act="road-points" data-id="' + esc(id) + '" aria-expanded="' + isOpen + '">' +
         '<span class="hub-road-label">' + label + '</span><span class="hub-road-res is-more">Points</span></button>' +
-        (isOpen ? pointsTable(road, w.node, id) : '');
+        (isOpen ? pointsTable(road, w.node) : '');
     };
     // Rows that start with the same game share one line for it ("Jim & Pam
     // vs Jack & Rose"), with each way it can go under it ("Jim & Pam wins")
@@ -1060,78 +1059,89 @@
     return html + '</div></div>';
   }
 
-  // Where margins decide it: a rule of thumb in words when there is a safe
-  // one (logic.js roadMarginRule), then a slider for the first game's
-  // margin with the exact answer for it underneath, updated as it moves.
-  //   You're in if your loss to Homer & Marge is smaller than your win over Jim & Pam.
-  //   If you beat Jim & Pam by 7, you can lose to Homer & Marge by 8 or less.
-  var roadSlides = {}; // slider id -> function (margin) giving the answer's html
-  function pointsTable(road, n, id) {
+  // Where margins decide it, in words. The first game's margin splits into
+  // bands, each one sentence:
+  //   Beat Homer & Marge by 14 or more and you're in, whatever else happens.
+  //   Win by less, and your loss to Jim & Pam needs to be smaller than your win.
+  //     Win by 7: you can lose to Jim & Pam by 8 or less.   (muted example)
+  //   Lose by 15 to 17 and you need Ross & Rachel to win by 4 to 9.
+  //   Lose by 18 or more and you're out.
+  // The rule comes from logic.js roadMarginRule and is always safe.
+  function pointsTable(road, n) {
     var rg = road.games[n.rows.game], cg = road.games[n.cols.game];
     var T = function (you, they) { return youThey(road, you, they); };
     var other = function (g, w) { return w === g.teamA ? g.teamB : g.teamA; };
-    var won = function (g, w) { return w === road.teamId; };
-    // "your win over Jim & Pam", "your loss to Homer & Marge", "Noah & Allie's win over Homer & Marge"
-    var noun = function (g, w) {
-      if (!roadOwn(road, g)) return roadName(w) + '\u2019s win over ' + roadName(other(g, w));
-      return T('your', 'their') + (won(g, w) ? ' win over ' : ' loss to ') + roadName(roadOpp(road, g));
+    var won = function (w) { return w === road.teamId; };
+    var rowOwn = roadOwn(road, rg), colOwn = roadOwn(road, cg);
+    var rw = n.rows.winner, cw = n.cols.winner;
+    var range = function (a, b) {
+      if (a === b) return String(a);
+      if (a <= 2 && b >= L.WIN_SCORE) return 'any amount';
+      if (b >= L.WIN_SCORE) return a + ' or more';
+      if (a <= 2) return b + ' or less';
+      return a + ' to ' + b;
     };
-    // "you beat Jim & Pam", "you lose to Homer & Marge", "Noah & Allie beats Homer & Marge"
-    var clause = function (g, w) {
-      if (!roadOwn(road, g)) return roadName(w) + ' beats ' + roadName(other(g, w));
-      return T('you', 'they') + (won(g, w) ? ' beat ' : ' lose to ') + roadName(roadOpp(road, g));
+    // "Beat Homer & Marge by 14 or more", then "Win by 13 or less"
+    var rowFull = function (r) {
+      if (!rowOwn) return roadName(rw) + ' beats ' + roadName(other(rg, rw)) + ' by ' + r;
+      return (won(rw) ? 'Beat ' : 'Lose to ') + roadName(roadOpp(road, rg)) + ' by ' + r;
     };
-    var inWord = T('you\u2019re in', 'they\u2019re in');
-    var lines = n.lines;
-    var last = lines[lines.length - 1];
-    // The slider stops where the answer stops changing ("14 or more").
-    var max = last.to >= L.WIN_SCORE && last.from < last.to ? last.from : L.WIN_SCORE;
-    var cellAt = function (x) { return lines.filter(function (l) { return x >= l.from && x <= l.to; })[0].cell; };
+    var rowShort = function (r) {
+      if (!rowOwn) return roadName(rw) + ' wins by ' + r;
+      return (won(rw) ? 'Win' : 'Lose') + ' by ' + r;
+    };
+    // "your loss to Jim & Pam", "Ross & Rachel's win over Jack & Rose"
+    var colNoun = colOwn ? T('your', 'their') + (won(cw) ? ' win over ' : ' loss to ') + roadName(roadOpp(road, cg))
+      : roadName(cw) + '\u2019s win over ' + roadName(other(cg, cw));
+    var rowNoun = rowOwn ? T('your', 'their') + (won(rw) ? ' win' : ' loss') : roadName(rw) + '\u2019s win';
+    var inText = T('you\u2019re in', 'they\u2019re in');
     var then = function (c) {
-      if (c.kind === 'any') return inWord + ' whatever the other score';
-      if (c.kind === 'none') return T('you\u2019re out', 'they\u2019re out');
-      if (c.kind === 'mixed') return 'it\u2019s too close to call';
-      var bound = ' by ' + c.n + (c.kind === 'atLeast' ? ' or more' : ' or less');
-      if (!roadOwn(road, cg)) return T('you need ', 'they need ') + roadName(n.cols.winner) + ' to beat ' + roadName(other(cg, n.cols.winner)) + bound;
-      if (!won(cg, n.cols.winner) && c.kind === 'atMost') return T('you can lose to ', 'they can lose to ') + roadName(roadOpp(road, cg)) + bound;
-      return T('you need to ', 'they need to ') + (won(cg, n.cols.winner) ? 'beat ' : 'lose to ') + roadName(roadOpp(road, cg)) + bound;
+      var bound = c.kind === 'between' ? ' by ' + c.n + ' to ' + c.m : ' by ' + c.n + (c.kind === 'atLeast' ? ' or more' : ' or less');
+      if (!colOwn) return T('you need ', 'they need ') + roadName(cw) + ' to win' + bound;
+      if (!won(cw) && c.kind === 'atMost') return T('you can lose to ', 'they can lose to ') + roadName(roadOpp(road, cg)) + bound;
+      return T('you need to ', 'they need to ') + (won(cw) ? 'beat ' : 'lose to ') + roadName(roadOpp(road, cg)) + bound;
     };
-    var answer = function (x) {
-      var at = x >= max && max < L.WIN_SCORE ? x + ' or more' : String(x);
-      var s = 'If ' + clause(rg, n.rows.winner) + ' by <b>' + at + '</b>, ' + then(cellAt(x)) + '.';
-      return s.replace(/ by (\d+) or (more|less)\.$/, ' by <b>$1</b> or $2.');
+    var rel = function (rule) {
+      var c = rule.c;
+      if (rule.slope === 2) return (rule.kind === 'atLeast' ? 'at least' : 'no more than') + ' twice ' + rowNoun + (c > 0 ? ', plus ' + c : c < 0 ? ', minus ' + -c : '');
+      if (rule.kind === 'atMost') return (c === 0 ? 'no bigger than ' : c === -1 ? 'smaller than ' : c < 0 ? 'at least ' + -c + ' points smaller than ' : 'up to ' + c + ' points bigger than ') + rowNoun;
+      return (c === 0 ? 'at least as big as ' : c === 1 ? 'bigger than ' : c > 0 ? 'at least ' + c + ' points bigger than ' : 'no more than ' + -c + ' points smaller than ') + rowNoun;
     };
+    var cat = function (k) { return k === 'atMost' || k === 'atLeast' ? 'num' : k; };
+    var bands = [];
+    n.lines.forEach(function (l) {
+      var b = bands[bands.length - 1];
+      if (b && b.cat === cat(l.cell.kind)) { b.to = l.to; b.lines.push(l); }
+      else bands.push({ cat: cat(l.cell.kind), from: l.from, to: l.to, lines: [l] });
+    });
+    var order = { any: 0, none: 1, num: 2, between: 3, mixed: 4 };
+    var sorted = bands.slice().sort(function (a, b) { return order[a.cat] - order[b.cat] || a.from - b.from; });
+    var lead = sorted[0];
+    var p = function (text, muted) { return '<p class="hub-road-rule' + (muted ? ' is-ex' : '') + '">' + text + '</p>'; };
+    var b2 = function (t) { return t.replace(/ by ([\d]+(?: or more| or less| to \d+)?)/, ' by <b>$1</b>'); };
     var html = '<div class="hub-road-points">';
-    var rule = L.roadMarginRule(n);
-    if (rule) {
-      var c = rule.c, rel;
-      if (rule.slope === 2) {
-        rel = (rule.kind === 'atLeast' ? 'at least' : 'no more than') + ' twice ' + noun(rg, n.rows.winner) + (c > 0 ? ' plus ' + c : c < 0 ? ' minus ' + -c : '');
-      } else if (rule.kind === 'atMost') {
-        rel = (c === 0 ? 'no bigger than ' : c === -1 ? 'smaller than ' : c < 0 ? 'at least ' + -c + ' points smaller than ' : 'no more than ' + c + ' points bigger than ') + noun(rg, n.rows.winner);
-      } else {
-        rel = (c === 0 ? 'at least as big as ' : c === 1 ? 'bigger than ' : c > 0 ? 'at least ' + c + ' points bigger than ' : 'no more than ' + -c + ' points smaller than ') + noun(rg, n.rows.winner);
+    sorted.forEach(function (b, i) {
+      var r = range(b.from, b.to);
+      // With just two bands the second is the rest: "Win by less".
+      var label = i === 0 ? rowFull(r) : bands.length === 2 ? rowShort(b.from > lead.to ? 'more' : 'less') : rowShort(r);
+      label = b2(label);
+      if (b.cat === 'any') { html += p(label + ' and ' + inText + ', whatever else happens.'); return; }
+      if (b.cat === 'none') { html += p(label + ' and ' + T('you\u2019re out', 'they\u2019re out') + '.'); return; }
+      if (b.cat === 'mixed') {
+        html += p(label + ' and it\u2019s too close to call until ' + (colOwn ? T('you play ', 'they play ') + roadName(roadOpp(road, cg)) : roadName(cg.teamA) + ' vs ' + roadName(cg.teamB) + ' is played') + '.');
+        return;
       }
-      html += '<p class="hub-road-rule">' + inWord.charAt(0).toUpperCase() + inWord.slice(1) + ' if ' + noun(cg, n.cols.winner) + ' is ' + rel + '.</p>';
-    }
-    if (last.cell.kind === 'any' && max < L.WIN_SCORE) {
-      html += '<p class="hub-road-rule">If ' + clause(rg, n.rows.winner) + ' by ' + max + ' or more, the other score doesn\u2019t matter.</p>';
-    }
-    var sid = 'road-slide-' + id.replace(/[^\w-]/g, '_');
-    var v = state.roadSlide[sid] || 2;
-    if (v > max) v = max;
-    roadSlides[sid] = answer;
-    var pct = function (x) { return (x - 2) / (max - 2) * 100; };
-    var step = max - 2 > 12 ? 4 : max - 2 > 6 ? 2 : 1;
-    var ticks = [];
-    for (var t = 2; t < max; t += step) if (max - t >= step / 2 || t === 2) ticks.push(t);
-    ticks.push(max);
-    html += '<p class="hub-road-read" id="' + sid + '-out" aria-live="polite">' + answer(v) + '</p>' +
-      '<input type="range" class="hub-road-slide" id="' + sid + '" min="2" max="' + max + '" step="1" value="' + v + '" style="--p:' + pct(v) + '%"' +
-      ' aria-label="' + esc(T('Your', 'Their') + ' margin') + '">' +
-      '<div class="hub-road-ticks" aria-hidden="true">' + ticks.map(function (x) {
-        return '<span style="--f:' + pct(x) / 100 + '">' + (x === max && max < L.WIN_SCORE ? x + '+' : x) + '</span>';
-      }).join('') + '</div>';
+      if (b.lines.length === 1) { html += p(label + ' and ' + b2(then(b.lines[0].cell)) + '.'); return; }
+      var rule = b.cat === 'num' ? L.roadMarginRule({ lines: b.lines }) : null;
+      var mid = b.lines[Math.floor((b.lines.length - 1) / 2)];
+      var ex = p(rowShort(String(mid.from)) + ': ' + then(mid.cell) + '.', true);
+      if (rule) { html += p(label + ', and ' + colNoun + ' needs to be <b>' + rel(rule) + '</b>.') + ex; return; }
+      if (b.cat === 'between') { html += p(label + ', and ' + colNoun + ' has to land in a narrow window.') + ex; return; }
+      // No rule fits: say which way it moves.
+      var first = b.lines[0].cell, last = b.lines[b.lines.length - 1].cell;
+      var grows = last.n > first.n;
+      html += p(label + ', and the bigger ' + rowNoun + ', the ' + (grows ? 'bigger' : 'smaller') + ' ' + colNoun + (first.kind === 'atLeast' ? ' has to be.' : ' can be.')) + ex;
+    });
     return html + '</div>';
   }
 
@@ -3371,15 +3381,6 @@
 
   function onInput(ev) {
     var id = ev.target.id;
-    if (roadSlides[id]) {
-      // Points slider: update its answer in place, so dragging stays smooth.
-      var v = +ev.target.value;
-      state.roadSlide[id] = v;
-      ev.target.style.setProperty('--p', (v - +ev.target.min) / (+ev.target.max - +ev.target.min) * 100 + '%');
-      var out = document.getElementById(id + '-out');
-      if (out) out.innerHTML = roadSlides[id](v);
-      return;
-    }
     var e = state.entry;
     if (!e) return;
     if (id === 'hub-sa') e.a = ev.target.value;

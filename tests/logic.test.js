@@ -254,6 +254,7 @@ function walkRoad(road, results) {
     const a = margin(at(n.rows.game)), b = margin(at(n.cols.game));
     const cell = n.lines.find((x) => a >= x.from && a <= x.to).cell;
     if (cell.kind === 'mixed') return 'early';
+    if (cell.kind === 'between') return b >= cell.n && b <= cell.m ? 'in' : 'out';
     return cell.kind === 'any' || (cell.kind === 'atLeast' && b >= cell.n) || (cell.kind === 'atMost' && b <= cell.n) ? 'in' : 'out';
   }
 }
