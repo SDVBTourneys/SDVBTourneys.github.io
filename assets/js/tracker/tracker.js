@@ -653,8 +653,9 @@
       html += '<tr class="' + cls + '"><td>' + (started ? r.rank : '\u2013') + '</td><td class="hub-team">' + markHtml(p, r.teamId) + esc(teamName(r.teamId)) + markSr(p, r.teamId) + '</td><td class="num">' + record(r) + '</td></tr>';
     });
     html += '</tbody></table>' + marksKey([p]) + poolTieNotes(p) + pendingNote('pool', p);
-    // What your team needs comes before the rules, so it's on the first screen.
-    return html + (withHow ? roadBlock(p) + howTies() : '');
+    // The tie and seeding notes explain the table, so they stay right under
+    // it; what your team needs comes after them.
+    return html + (withHow ? howTies() + roadBlock(p) : '');
   }
 
   // ------------------------------------------------------------ standings marks
