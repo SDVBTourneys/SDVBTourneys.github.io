@@ -896,8 +896,10 @@
     if (isOpen) {
       html += '<div class="hub-road-tree">' + D.standings[p].rows.map(function (r) {
         var road = roadFor(p, r.teamId);
-        return '<button type="button" class="hub-road-row is-tap is-team" data-act="road-team" data-id="' + esc(r.teamId) + '" data-pool="' + esc(p) + '">' +
-          '<span class="hub-road-label">' + roadName(r.teamId) + '</span><span class="hub-road-res is-' + (road.status === 'out' ? 'out' : road.status === 'clinched' ? 'in is-settled' : 'in') + '">' + roadShort(road) + '</span></button>';
+        var cells = '<span class="hub-road-label">' + roadName(r.teamId) + '</span><span class="hub-road-res is-' + (road.status === 'out' ? 'out' : road.status === 'clinched' ? 'in is-settled' : 'in') + '">' + roadShort(road) + '</span>';
+        // Clinched or out: the row says it all, so there is nothing to open.
+        if (road.status !== 'open') return '<div class="hub-road-row is-team">' + cells + '</div>';
+        return '<button type="button" class="hub-road-row is-tap is-team" data-act="road-team" data-id="' + esc(r.teamId) + '" data-pool="' + esc(p) + '">' + cells + '</button>';
       }).join('') + '</div>';
     }
     return html + '</div>';
