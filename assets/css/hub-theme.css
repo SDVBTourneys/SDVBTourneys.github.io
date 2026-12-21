@@ -934,6 +934,12 @@ button.hub-road-row.is-team .hub-road-res::after { content: '\203A'; display: in
 .hub .hub-road-rule b { font-weight: 600; }
 .hub .hub-road-rule.is-ex { padding-top: 0; font-size: 14px; color: var(--mute); }
 .hub .hub-road-rule.is-ex .hub-tie-name:not(.is-me) { color: inherit; }
+.hub .hub-road-rule.is-tie { padding-bottom: 0.1em; }
+/* The tied teams and their point difference so far: plain rows, numbers lined up right. */
+.hub-road-tie { max-width: 18em; padding: 0.1em 0 0.2em; }
+.hub-road-tie-row { display: flex; justify-content: space-between; gap: 1em; padding: 0.15em 0; border-bottom: 1px solid var(--line); }
+.hub-road-tie-row:last-child { border-bottom: 0; }
+.hub-road-tie-n { font-variant-numeric: tabular-nums; }
 /* A result shared by several rows, with what follows from it nested under it. */
 .hub-road-row.is-group { min-height: 0; padding-bottom: 0.1em; }
 .hub-road-ways.is-nested { margin-left: 0.1em; padding-left: 0.75em; }

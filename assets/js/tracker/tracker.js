@@ -1059,99 +1059,62 @@
     return html + '</div></div>';
   }
 
-  // Where margins decide it, in words. The first game's margin splits into
-  // bands, each one sentence:
-  //   Beat Homer & Marge by 14 or more and you're in, whatever else happens.
-  //   Win by less, and your loss to Jim & Pam needs to be smaller than your win.
-  //     Win by 7: you can lose to Jim & Pam by 8 or less.   (muted example)
-  //   Lose by 15 to 17 and you need Ross & Rachel to win by 4 to 9.
-  //   Lose by 18 or more and you're out.
-  // The rule comes from logic.js roadMarginRule and is always safe.
+  // Where margins decide it: the team ends level on wins with two or more
+  // others, ranked by point difference in games between them. Shortcuts
+  // first, then the tie itself, so a player can work out the rest:
+  //   Beat Homer & Marge by 8 or more and you're in, whatever else happens.
+  //   3-way tie on wins: the top 2 go through, by point difference in games between them.
+  //     Shrek & Fiona   +4
+  //     Jim & Pam        0
+  //     Jack & Rose     −4
+  //   Still to play: you beat Jim & Pam · Jim & Pam beats Jack & Rose
   function pointsTable(road, n) {
-    var rg = road.games[n.rows.game], cg = road.games[n.cols.game];
+    var rg = road.games[n.rows.game];
     var T = function (you, they) { return youThey(road, you, they); };
     var other = function (g, w) { return w === g.teamA ? g.teamB : g.teamA; };
-    var won = function (w) { return w === road.teamId; };
-    var rowOwn = roadOwn(road, rg), colOwn = roadOwn(road, cg);
-    var rw = n.rows.winner, cw = n.cols.winner;
+    var rw = n.rows.winner;
     var range = function (a, b) {
       if (a === b) return String(a);
-      if (a <= 2 && b >= L.WIN_SCORE) return 'any amount';
       if (b >= L.WIN_SCORE) return a + ' or more';
       if (a <= 2) return b + ' or less';
       return a + ' to ' + b;
     };
-    // "Beat Homer & Marge by 14 or more", then "Win by 13 or less"
     var rowFull = function (r) {
-      if (!rowOwn) return roadName(rw) + ' beats ' + roadName(other(rg, rw)) + ' by ' + r;
-      return (won(rw) ? 'Beat ' : 'Lose to ') + roadName(roadOpp(road, rg)) + ' by ' + r;
+      var by = ' by <b>' + r + '</b>';
+      if (!roadOwn(road, rg)) return roadName(rw) + ' beats ' + roadName(other(rg, rw)) + by;
+      return (rw === road.teamId ? 'Beat ' : 'Lose to ') + roadName(roadOpp(road, rg)) + by;
     };
-    var rowShort = function (r) {
-      if (!rowOwn) return roadName(rw) + ' wins by ' + r;
-      return (won(rw) ? 'Win' : 'Lose') + ' by ' + r;
-    };
-    // "your loss to Jim & Pam", "Ross & Rachel's win over Jack & Rose"
-    var colNoun = colOwn ? T('your', 'their') + (won(cw) ? ' win over ' : ' loss to ') + roadName(roadOpp(road, cg))
-      : roadName(cw) + '\u2019s win over ' + roadName(other(cg, cw));
-    var rowNoun = rowOwn ? T('your', 'their') + (won(rw) ? ' win' : ' loss') : roadName(rw) + '\u2019s win';
-    var inText = T('you\u2019re in', 'they\u2019re in');
-    var then = function (c) {
-      var bound = c.kind === 'mixed' ? ' by ' + c.runs.map(function (r) { return range(r.from, r.to); }).join(', or by ')
-        : c.kind === 'between' ? ' by ' + c.n + ' to ' + c.m : ' by ' + c.n + (c.kind === 'atLeast' ? ' or more' : ' or less');
-      if (c.kind === 'mixed' && colOwn && !won(cw)) return T('you need to lose to ', 'they need to lose to ') + roadName(roadOpp(road, cg)) + bound;
-      if (!colOwn) return T('you need ', 'they need ') + roadName(cw) + ' to win' + bound;
-      if (!won(cw) && c.kind === 'atMost') return T('you can lose to ', 'they can lose to ') + roadName(roadOpp(road, cg)) + bound;
-      return T('you need to ', 'they need to ') + (won(cw) ? 'beat ' : 'lose to ') + roadName(roadOpp(road, cg)) + bound;
-    };
-    var rel = function (rule) {
-      var c = rule.c;
-      if (rule.slope === 2) return (rule.kind === 'atLeast' ? 'at least' : 'no more than') + ' twice ' + rowNoun + (c > 0 ? ', plus ' + c : c < 0 ? ', minus ' + -c : '');
-      if (rule.kind === 'atMost') return (c === 0 ? 'no bigger than ' : c === -1 ? 'smaller than ' : c < 0 ? 'at least ' + -c + ' points smaller than ' : 'up to ' + c + ' points bigger than ') + rowNoun;
-      return (c === 0 ? 'at least as big as ' : c === 1 ? 'bigger than ' : c > 0 ? 'at least ' + c + ' points bigger than ' : 'no more than ' + -c + ' points smaller than ') + rowNoun;
-    };
-    var cat = function (k) { return k === 'atMost' || k === 'atLeast' ? 'num' : k; };
+    var p = function (text, cls) { return '<p class="hub-road-rule' + (cls || '') + '">' + text + '</p>'; };
+    var html = '<div class="hub-road-points">';
+    // Bands of the first game's margin that settle it on their own.
     var bands = [];
     n.lines.forEach(function (l) {
+      var k = l.cell.kind === 'any' || l.cell.kind === 'none' ? l.cell.kind : 'open';
       var b = bands[bands.length - 1];
-      if (b && b.cat === cat(l.cell.kind)) { b.to = l.to; b.lines.push(l); }
-      else bands.push({ cat: cat(l.cell.kind), from: l.from, to: l.to, lines: [l] });
+      if (b && b.k === k) b.to = l.to; else bands.push({ k: k, from: l.from, to: l.to });
     });
-    var order = { any: 0, none: 1, num: 2, between: 3, mixed: 4 };
-    var sorted = bands.slice().sort(function (a, b) { return order[a.cat] - order[b.cat] || a.from - b.from; });
-    var lead = sorted[0];
-    var p = function (text, muted) { return '<p class="hub-road-rule' + (muted ? ' is-ex' : '') + '">' + text + '</p>'; };
-    var b2 = function (t) { return t.replace(/ by ([\d]+(?: or more| or less| to \d+)?)/, ' by <b>$1</b>'); };
-    var html = '<div class="hub-road-points">';
-    sorted.forEach(function (b, i) {
-      var r = range(b.from, b.to);
-      // With just two bands the second is the rest: "Win by less".
-      var label = i === 0 ? rowFull(r) : bands.length === 2 ? rowShort(b.from > lead.to ? 'more' : 'less') : rowShort(r);
-      label = b2(label);
-      if (b.cat === 'any') { html += p(label + ' and ' + inText + ', whatever else happens.'); return; }
-      if (b.cat === 'none') { html += p(label + ' and ' + T('you\u2019re out', 'they\u2019re out') + '.'); return; }
-      if (b.cat === 'mixed') {
-        // In, out for a few points, in again: give one example and say why.
-        var mx = b.lines[Math.floor((b.lines.length - 1) / 2)];
-        var others = (n.tied || []).filter(function (id) { return id !== road.teamId; });
-        var why = others.length >= 2
-          ? T('You\u2019d', 'They\u2019d') + ' be level on wins with ' + others.map(roadName).join(' and ').replace(/ and (?=[^]*? and )/g, ', ') +
-            ', ranked by points in games between ' + T('you', 'them') + ', so a few points either way can change the order.'
-          : '';
-        html += p(label + ' and it flips back and forth with the score.') +
-          p(rowShort(String(mx.from)) + ': ' + then(mx.cell) + '.', true) + (why ? p(why, true) : '');
-        return;
-      }
-      if (b.lines.length === 1) { html += p(label + ' and ' + b2(then(b.lines[0].cell)) + '.'); return; }
-      var rule = b.cat === 'num' ? L.roadMarginRule({ lines: b.lines }) : null;
-      var mid = b.lines[Math.floor((b.lines.length - 1) / 2)];
-      var ex = p(rowShort(String(mid.from)) + ': ' + then(mid.cell) + '.', true);
-      if (rule) { html += p(label + ', and ' + colNoun + ' needs to be <b>' + rel(rule) + '</b>.') + ex; return; }
-      if (b.cat === 'between') { html += p(label + ', and ' + colNoun + ' has to land in a narrow window.') + ex; return; }
-      // No rule fits: say which way it moves.
-      var first = b.lines[0].cell, last = b.lines[b.lines.length - 1].cell;
-      var grows = last.n > first.n;
-      html += p(label + ', and the bigger ' + rowNoun + ', the ' + (grows ? 'bigger' : 'smaller') + ' ' + colNoun + (first.kind === 'atLeast' ? ' has to be.' : ' can be.')) + ex;
+    bands.filter(function (b) { return b.k === 'any'; }).forEach(function (b) {
+      html += p(rowFull(range(b.from, b.to)) + ' and ' + T('you\u2019re in', 'they\u2019re in') + ', whatever else happens.');
     });
+    bands.filter(function (b) { return b.k === 'none'; }).forEach(function (b) {
+      html += p(rowFull(range(b.from, b.to)) + ' and ' + T('you\u2019re out', 'they\u2019re out') + '.');
+    });
+    var tied = (n.tied || []).slice().sort(function (a, b) { return n.diff[b] - n.diff[a]; });
+    if (tied.length) {
+      var spots = n.spots === 1 ? 'only the top team goes through' : 'the top ' + n.spots + ' go through';
+      var sign = function (d) { return d > 0 ? '+' + d : d < 0 ? '\u2212' + -d : '0'; };
+      html += p('<b>' + tied.length + '-way tie</b> on wins: ' + spots + ', by point difference in games between them. So far:', ' is-tie') +
+        '<div class="hub-road-tie">' + tied.map(function (id) {
+          return '<div class="hub-road-tie-row"><span>' + roadName(id) + '</span><span class="hub-road-tie-n">' + sign(n.diff[id]) + '</span></div>';
+        }).join('') + '</div>';
+      var cond = function (g, w) {
+        var l = other(g, w);
+        if (w === road.teamId) return T('you', 'they') + ' beat ' + roadName(l);
+        if (l === road.teamId) return roadName(w) + ' beats ' + T('you', 'them');
+        return roadName(w) + ' beats ' + roadName(l);
+      };
+      html += p('Still to play: ' + [n.rows, n.cols].map(function (v) { return '<span class="hub-road-cond">' + cond(road.games[v.game], v.winner) + '</span>'; }).join(' \u00b7 '), ' is-ex');
+    }
     return html + '</div>';
   }
 
