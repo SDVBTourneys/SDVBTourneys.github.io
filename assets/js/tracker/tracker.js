@@ -1020,7 +1020,7 @@
     var own = road.games.filter(function (g) { return roadOwn(road, g); });
     if (!own.length) return '';
     // A quiet cue over the Win / Lose column that the picks can be changed.
-    return '<div class="hub-road-pick is-cue" aria-hidden="true"><span class="hub-road-cue">Try a result</span></div>' + own.map(function (g) {
+    return '<div class="hub-road-pick is-cue" aria-hidden="true"><span class="hub-road-cue">Tap a result</span></div>' + own.map(function (g) {
       var opp = roadOpp(road, g), w = roadPick(road, key, g);
       var opt = function (winner, text) {
         return '<button type="button" class="hub-road-opt" data-act="road-pick" data-game="' + esc(gameKey(g)) + '" data-w="' + esc(winner) + '" aria-pressed="' + (w === winner) + '">' + text + '</button>';
@@ -1087,7 +1087,7 @@
   }
 
   // Every way in, tapped on Home or My team: the pool page opens with your
-  // road scrolled to near the top, and the road flashes orange twice so the
+  // road scrolled to near the top, and the road flashes orange once so the
   // eye lands on it.
   function arriveRoad(key) {
     var el = null;
