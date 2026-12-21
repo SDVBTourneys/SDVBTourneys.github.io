@@ -842,9 +842,10 @@ html.hub-modal-open .hub-toast { visibility: hidden; }
 .hub-me-text { color: var(--acc); }
 
 /* Your road (what a team needs to make the winners bracket), under a
-   pool's standings. One line that is the answer, then a tree. Line-art like
-   the rest: rules down the left, results in a right-hand column, blue
-   underlined arrows for what opens. */
+   pool's standings. One line that is the answer, then Win / Lose picks for
+   the team's games and what they leave. Line-art like the rest: the picks
+   look like the tab bar (white + blue underline), results sit in a
+   right-hand column, blue underlined arrows for what opens. */
 .hub-road { margin: 0.1em 0 1.2em; }
 .hub-road-line { margin: 0.3em 0; line-height: 1.45; color: #fff; }
 .hub-road-line.is-list { font-size: 0.92em; }
@@ -879,25 +880,10 @@ html.hub-modal-open .hub-toast { visibility: hidden; }
 .hub-road-label { flex: 1 1 auto; min-width: 0; }
 .hub-road-res { flex: 0 1 auto; min-width: 0; text-align: right; }
 .hub-road-res.is-settled { font-weight: 600; }
-/* Too close to call: which game settles it, under the row. */
-.hub-road-note { margin: -0.3em 0 0.4em; font-size: 13px; line-height: 1.35; color: var(--mute); text-align: right; }
-.hub-road-note .hub-tie-name { color: inherit; }
 .hub-road-res.is-out { color: var(--mute); }
 .hub-road-res.is-more { color: var(--sys); text-decoration: underline; text-underline-offset: 0.25em; text-decoration-color: rgba(111, 156, 255, 0.6); }
 .hub-road-res.is-more::after { content: '\25BE'; display: inline-block; margin-left: 0.3em; font-size: 0.85em; text-decoration: none; }
 .hub-road-row[aria-expanded="true"] .hub-road-res.is-more::after { content: '\25B4'; }
-.hub-road-group { margin-top: 0.6em; }
-.hub-road-tree > .hub-road-group:first-child { margin-top: 0; }
-.hub-road-kids { margin-left: 0.35em; padding-left: 1em; border-left: 1px solid var(--line); }
-.hub-road-kids.is-open { border-left-color: var(--sys); }
-/* Deeper levels indent less, so small phones keep room for the results. */
-.hub-road-kids .hub-road-kids { margin-left: 0.2em; padding-left: 0.7em; }
-.hub-road-head { padding-top: 0.5em; font-size: 13px; color: var(--mute); }
-.hub-road-head .hub-tie-name { color: inherit; }
-/* Rows outside the open branch step back, so its path reads top to bottom. */
-.hub-road-row.is-dim, .hub button.hub-road-row.is-dim, .hub-road-row.is-dim .hub-tie-name,
-.hub-road-head.is-dim, .hub-road-table.is-dim { color: var(--mute) !important; }
-.hub-road-row.is-dim .hub-road-res.is-more { color: var(--mute); text-decoration-color: var(--line); }
 .hub-road-row.is-team .hub-tie-name { color: #fff; }
 .hub-road-row.is-team .hub-tie-name.is-me { color: var(--acc); }
 /* "Who needs what" rows open that team's road: blue, like the tree's openers. */
@@ -908,16 +894,34 @@ button.hub-road-row.is-team .hub-road-res {
 button.hub-road-row.is-team .hub-road-res::after { content: '\203A'; display: inline-block; margin-left: 0.35em; text-decoration: none; }
 /* Settled answers (Clinched bold, Out muted) are plain text: nothing to open. */
 .hub .hub-road-back { margin-bottom: 0.2em; }
-.hub table.hub-road-table { width: 100%; margin: 0.3em 0 0.7em; border-collapse: collapse; font-size: 14px; border: 0; }
-.hub table.hub-road-table thead { border: 0; }
+.hub-road-res.is-open { color: #fff; }
+.hub-road-row.is-out, .hub-road-row.is-out .hub-tie-name { color: var(--mute); }
+.hub-road-pick { display: flex; justify-content: space-between; align-items: center; gap: 0.8em; }
+.hub-road-vs { min-width: 0; }
+.hub-road-seg { display: inline-flex; flex: none; gap: 0.2em; }
+.hub button.hub-road-opt {
+  min-width: 3.4em; min-height: 44px; height: auto; margin: 0; padding: 2px 0.5em 0; border: 0; border-radius: 0;
+  border-bottom: 2px solid transparent; background: none; box-shadow: none; cursor: pointer;
+  font: inherit; font-size: 15px; font-weight: 400; letter-spacing: 0; text-transform: none; line-height: 1.2; color: var(--mute) !important;
+}
+.hub button.hub-road-opt[aria-pressed="true"] { color: #fff !important; border-bottom-color: var(--sys); }
+.hub button.hub-road-opt:hover { background: none; color: #fff !important; }
+.hub button.hub-road-opt:active { transform: none; }
+.hub button.hub-road-opt:focus-visible { outline: 2px solid var(--sys); outline-offset: 2px; }
+.hub-road-ans { margin-top: 0.5em; padding-top: 0.4em; border-top: 1px solid var(--line); }
+.hub-road-head { padding: 0.35em 0 0.15em; color: #fff; }
+.hub-road-ways { margin-left: 0.3em; padding-left: 0.9em; border-left: 1px solid var(--line); }
+.hub-road-ways .hub-road-row { padding: 0.3em 0; }
+.hub-road-ways .hub-road-row .hub-road-res { white-space: nowrap; }
+.hub-road-points { padding: 0.1em 0 0.4em; }
+.hub table.hub-road-table { width: auto; margin: 0.2em 0 0.3em; border-collapse: collapse; font-size: 14px; border: 0; }
 .hub table.hub-road-table tbody tr, .hub table.hub-road-table tbody tr:nth-child(2n + 1) { background: none; border: 0; }
 .hub table.hub-road-table th {
-  padding: 0.4em 0; font-size: 13px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--mute);
-  text-align: left; border-bottom: 1px solid var(--line);
+  padding: 0.25em 1em 0.25em 0; font-size: 13px; font-weight: 400; letter-spacing: 0; text-transform: none;
+  color: var(--mute); text-align: left; white-space: nowrap; border: 0;
 }
-.hub table.hub-road-table td { padding: 0.35em 0; border-top: 1px solid var(--line); }
-.hub table.hub-road-table tbody tr:last-child td { border-bottom: 1px solid var(--line); }
-.hub table.hub-road-table th + th, .hub table.hub-road-table td + td { text-align: right; }
+.hub table.hub-road-table th .hub-tie-name { color: inherit; }
+.hub table.hub-road-table td { padding: 0.25em 0 0.25em 0.75em; text-align: right; white-space: nowrap; border: 0; }
 .hub table.hub-road-table .is-out { color: var(--mute); }
 @media (prefers-reduced-motion: reduce) { .hub-road-line.is-fresh { animation: none; } }
 
