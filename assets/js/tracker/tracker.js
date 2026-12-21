@@ -624,11 +624,58 @@
       if (cut && r.rank === 4) {
         html += '<tr class="hub-cut-row"><td colspan="4">' + cutLabel(!st.complete) + '</td></tr>';
       }
-      html += '<tr class="' + cls + '"><td>' + (started ? r.rank : '\u2013') + '</td><td class="hub-team">' + esc(teamName(r.teamId)) + '</td><td class="num">' + record(r) + '</td><td class="num">' +
+      html += '<tr class="' + cls + '"><td>' + (started ? r.rank : '\u2013') + '</td><td class="hub-team">' + esc(teamName(r.teamId)) + markHtml(p, r.teamId) + '</td><td class="num">' + record(r) + '</td><td class="num">' +
         signed(r.diff) + '</td></tr>';
     });
-    html += '</tbody></table>' + poolTieNotes(p) + pendingNote('pool', p);
+    html += '</tbody></table>' + marksKey([p]) + poolTieNotes(p) + pendingNote('pool', p);
     return html + (withHow ? howTies() + roadBlock(p) : '');
+  }
+
+  // ------------------------------------------------------------ standings marks
+  //
+  // Sports-table marks next to a team once its place is settled while games
+  // are still left: x clinched the winners bracket, e out of it, a star for
+  // a clinched 1st place (pool winners get a first-round bye). Shown when
+  // the road is (4 or fewer games left), with a key listing only the marks
+  // in the table. logic.js poolMarks works them out.
+
+  var MARKS = [
+    { key: 'bye', sym: '\u2605', text: 'Clinched a first-round bye' },
+    { key: 'in', sym: 'x', text: 'Clinched the winners bracket' },
+    { key: 'out', sym: 'e', text: 'Out of the winners bracket' }
+  ];
+  var marksCache = {};
+
+  function poolMarksFor(p) {
+    if (!roadShown(p)) return {};
+    var ms = D.poolMatches[p];
+    var key = ms.map(function (m) { return m.team_a + m.team_b + m.score_a + '-' + m.score_b; }).join();
+    if (marksCache[p] && marksCache[p].key === key) return marksCache[p].marks;
+    var marks = L.poolMarks(D.byPool[p].map(function (t) { return t.id; }), ms.map(function (m) {
+      return { teamA: m.team_a, teamB: m.team_b, scoreA: m.score_a, scoreB: m.score_b };
+    }));
+    marksCache[p] = { key: key, marks: marks };
+    return marks;
+  }
+
+  function markHtml(p, teamId) {
+    var k = poolMarksFor(p)[teamId];
+    var m = k && MARKS.filter(function (x) { return x.key === k; })[0];
+    return m ? '<span class="hub-mark"><span aria-hidden="true">' + m.sym + '</span><span class="hub-sr">, ' + m.text.toLowerCase() + '</span></span>' : '';
+  }
+
+  // The key under a table: one line per mark that the table shows.
+  function marksKey(pools) {
+    var used = {};
+    pools.forEach(function (p) {
+      var marks = poolMarksFor(p);
+      Object.keys(marks).forEach(function (id) { used[marks[id]] = true; });
+    });
+    var lines = MARKS.filter(function (m) { return used[m.key]; });
+    if (!lines.length) return '';
+    return '<p class="hub-legend hub-marks-key" aria-hidden="true">' + lines.map(function (m) {
+      return '<span class="hub-mark-line"><span class="hub-mark-sym">' + m.sym + '</span>' + m.text + '</span>';
+    }).join('') + '</p>';
   }
 
   // ------------------------------------------------------------ your road
@@ -1382,12 +1429,12 @@
         if (!r) { html += '<td' + c + '></td>'; return; }
         var me = state.myTeam && isMe(r.teamId);
         html += '<td' + c + '><span class="hub-ap-team' + (me ? ' is-me' : '') + '">' + (POOLS.length > 2 ? stackedName(r.teamId) : esc(teamName(r.teamId))) + '</span>' +
-          (started[p] ? '<span class="hub-ap-rec">' + record(r) + ' · ' + signed(r.diff) + '</span>' : '') + '</td>';
+          (started[p] ? '<span class="hub-ap-rec">' + record(r) + ' · ' + signed(r.diff) + markHtml(p, r.teamId) + '</span>' : '') + '</td>';
       });
       html += '</tr>';
       if (i === 2 && hasCut()) html += apCutRow([anyStarted].concat(POOLS.map(function (p) { return started[p]; })));
     }
-    return html + '</tbody></table>' + (anyStarted ? howTies() : '');
+    return html + '</tbody></table>' + marksKey(POOLS) + (anyStarted ? howTies() : '');
   }
 
   // One bracket game that can be played now, as a pool-style scoreline.
