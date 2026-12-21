@@ -1086,6 +1086,25 @@
     return roadHomeP(t.pool, ' is-done');
   }
 
+  // Every way in, tapped on Home or My team: the pool page opens with your
+  // road scrolled to near the top, and the road flashes orange twice so the
+  // eye lands on it.
+  function arriveRoad(key) {
+    var el = null;
+    Array.prototype.forEach.call(root.querySelectorAll('[data-road]'), function (r) { if (r.getAttribute('data-road') === key) el = r; });
+    if (!el) return false;
+    el.scrollIntoView({ block: 'start', behavior: reduceMotion.matches ? 'auto' : 'smooth' });
+    el.classList.remove('is-arrived');
+    void el.offsetWidth; // restart the flash if it is already running
+    el.classList.add('is-arrived');
+    el.addEventListener('animationend', function done(e) {
+      if (e.target !== el) return;
+      el.classList.remove('is-arrived');
+      el.removeEventListener('animationend', done);
+    });
+    return true;
+  }
+
   // When a score changes your answer, the line glows once.
   function flashRoad() {
     var seen = {};
@@ -3137,9 +3156,11 @@
     var act = btn.getAttribute('data-act');
     if (act === 'tab') {
       state.poolMenu = false;
-      if (btn.getAttribute('data-road-open')) { state.roadOpen[btn.getAttribute('data-road-open')] = true; state.roadTeam = null; }
+      var roadKey = btn.getAttribute('data-road-open');
+      if (roadKey) { state.roadOpen[roadKey] = true; state.roadTeam = null; }
       goTo(btn.getAttribute('data-view'));
       renderTabbar();
+      if (roadKey && arriveRoad(roadKey)) return;
       var to = btn.getAttribute('data-scroll') && root.querySelector(btn.getAttribute('data-scroll'));
       // Opening the Swiss tab: bring your latest game into view.
       if (!to && state.view === 'swiss') {
