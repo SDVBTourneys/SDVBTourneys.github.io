@@ -224,6 +224,125 @@ test('property check: random pools always produce a valid ranking', () => {
 });
 
 // ---------------------------------------------------------------------------
+// Road to the winners bracket
+// ---------------------------------------------------------------------------
+
+// A pool with 6 of 10 games played: R, P, H, J, S (the hub preview's Pool A).
+const roadGames = (extra = {}) => {
+  const games = [
+    ['R', 'P', 21, 18], ['H', 'J', 21, 8], ['R', 'S', 8, 21], ['P', 'H', 21, 19], ['J', 'S', 21, 14],
+    ['R', 'H', 17, 21], ['P', 'J', null, null], ['H', 'S', null, null], ['R', 'J', null, null], ['P', 'S', null, null]
+  ].map(([a, b, x, y]) => ({ teamA: a, teamB: b, scoreA: x, scoreB: y }));
+  Object.entries(extra).forEach(([n, [x, y]]) => { games[n - 1].scoreA = x; games[n - 1].scoreB = y; });
+  return games;
+};
+const ROAD_TEAMS = ['R', 'P', 'H', 'J', 'S'];
+
+// Follow the tree with real results: 'in', 'out', or what the leaf says.
+function walkRoad(road, results) {
+  let n = road.tree;
+  const at = (i) => results.get(road.games[i]);
+  const margin = (r) => Math.abs(r.scoreA - r.scoreB);
+  const winner = (r) => (r.scoreA > r.scoreB ? r.teamA : r.teamB);
+  for (;;) {
+    if (n.type === 'result') return n.result;
+    if (n.type === 'split') { n = n.branches.find((b) => b.winner === winner(at(n.game))).node; continue; }
+    if (n.type === 'margin') {
+      assert.equal(winner(at(n.game)), n.winner);
+      return n.ranges.find((x) => margin(at(n.game)) >= x.from && margin(at(n.game)) <= x.to).result;
+    }
+    const a = margin(at(n.rows.game)), b = margin(at(n.cols.game));
+    const cell = n.lines.find((x) => a >= x.from && a <= x.to).cell;
+    if (cell.kind === 'mixed') return 'early';
+    return cell.kind === 'any' || (cell.kind === 'atLeast' && b >= cell.n) || (cell.kind === 'atMost' && b <= cell.n) ? 'in' : 'out';
+  }
+}
+
+test('poolRoad: two games left, win both and you are in, lose both and you are out', () => {
+  const road = L.poolRoad(ROAD_TEAMS, roadGames(), 'P');
+  assert.equal(road.status, 'open');
+  // Own games come first.
+  assert.deepEqual(road.games.slice(0, 2).map((m) => m.teamB), ['J', 'S']);
+  const top = road.tree;
+  assert.equal(top.type, 'split');
+  assert.equal(top.branches[0].winner, 'P', 'the win branch comes first');
+  const winWin = top.branches[0].node.branches[0];
+  assert.deepEqual(winWin, { winner: 'P', node: { type: 'result', result: 'in' } });
+  const loseLose = top.branches[1].node.branches[1];
+  assert.deepEqual(loseLose, { winner: 'S', node: { type: 'result', result: 'out' } });
+});
+
+test('poolRoad: one game left, losing by 6 or fewer is enough', () => {
+  const road = L.poolRoad(ROAD_TEAMS, roadGames({ 7: [21, 15], 8: [21, 15], 9: [21, 12] }), 'P');
+  const lose = road.tree.branches[1];
+  assert.equal(lose.winner, 'S');
+  assert.deepEqual(lose.node.ranges, [{ from: 2, to: 6, result: 'in' }, { from: 7, to: 21, result: 'out' }]);
+});
+
+test('poolRoad: a rival winning big can help (margin table)', () => {
+  // P lost game 7 to J; if R beat J in game 9 by enough, J drops below P.
+  const road = L.poolRoad(ROAD_TEAMS, roadGames({ 7: [18, 21], 8: [21, 15] }), 'P');
+  const win = road.tree.branches[0].node;
+  assert.equal(road.games[win.game].teamA, 'R');
+  const rWins = win.branches.find((b) => b.winner === 'R').node;
+  assert.deepEqual(rWins, { type: 'margin', game: win.game, winner: 'R',
+    ranges: [{ from: 2, to: 9, result: 'out' }, { from: 10, to: 21, result: 'in' }] });
+  // Before game 7: lose it by m, and R must win game 9 by 2m + 4.
+  const before = L.poolRoad(ROAD_TEAMS, roadGames(), 'P');
+  let n = before.tree.branches[1].node.branches[0].node; // lose to J, beat S
+  n = n.branches.find((b) => b.winner === 'R').node; // R beats J
+  n = n.branches.find((b) => b.winner === 'H').node; // H beats S
+  assert.equal(n.type, 'table');
+  assert.deepEqual(n.lines.slice(0, 3).map((l) => [l.from, l.to, l.cell.kind, l.cell.n]),
+    [[2, 2, 'atLeast', 8], [3, 3, 'atLeast', 10], [4, 4, 'atLeast', 12]]);
+  assert.equal(n.lines[n.lines.length - 1].cell.kind, 'none');
+});
+
+test('poolRoad: clinched and out', () => {
+  const games = roadGames({ 7: [18, 21], 8: [21, 15], 9: [21, 16] });
+  assert.equal(L.poolRoad(ROAD_TEAMS, games, 'J').status, 'clinched');
+  assert.equal(L.poolRoad(ROAD_TEAMS, games, 'P').status, 'out');
+  assert.equal(L.poolRoad(ROAD_TEAMS, games, 'H').status, 'clinched');
+});
+
+test('poolRoad never disagrees with the standings (random pools)', () => {
+  let seed = 11;
+  const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+  const score = () => { const lo = Math.floor(rnd() * 20); return rnd() < 0.5 ? [21, lo] : [lo, 21]; };
+  let checked = 0;
+  for (let t = 0; t < 60; t++) {
+    const sched = L.generatePoolSchedule(TEAMS, 1).map((x) => ({ teamA: x.teamA, teamB: x.teamB }));
+    const all = sched.map((m) => { const [a, b] = score(); return { ...m, scoreA: a, scoreB: b }; });
+    const left = 1 + Math.floor(rnd() * 4);
+    const now = all.map((m, i) => (i < 10 - left ? m : { ...m, scoreA: null, scoreB: null }));
+    for (const team of TEAMS) {
+      const road = L.poolRoad(TEAMS, now, team);
+      for (let r = 0; r < 6; r++) {
+        const results = new Map();
+        const done = now.map((m) => {
+          if (Number.isInteger(m.scoreA)) return m;
+          const [a, b] = score();
+          const f = { ...m, scoreA: a, scoreB: b };
+          results.set(m, f);
+          return f;
+        });
+        // poolRoad's games are the same objects as `now`'s open ones.
+        const said = walkRoad({ games: road.games, tree: road.tree }, { get: (m) => results.get(m) });
+        if (said === 'early') continue;
+        const st = L.poolStandings(TEAMS, done);
+        const row = st.rows.find((x) => x.teamId === team);
+        const tiedAcross = st.unresolvedGroups.some((g) => g.includes(team) &&
+          g.some((id) => st.rows.find((x) => x.teamId === id).rank <= 3) && g.some((id) => st.rows.find((x) => x.teamId === id).rank > 3));
+        assert.equal(said, tiedAcross ? 'host' : row.rank <= 3 ? 'in' : 'out', `pool ${t}, team ${team}`);
+        checked++;
+      }
+    }
+  }
+  assert.ok(checked > 1000, 'checked ' + checked);
+});
+
+
+// ---------------------------------------------------------------------------
 // Cross-pool ranking
 // ---------------------------------------------------------------------------
 
