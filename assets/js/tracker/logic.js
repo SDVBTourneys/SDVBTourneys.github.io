@@ -409,6 +409,26 @@
     return { teamId: teamId, games: games, tree: tree, status: status };
   }
 
+  /**
+   * Standings marks while pool games are left, from poolRoad: 'bye' for a
+   * team that has clinched 1st (pool winners get a bye), 'in' for one that
+   * has clinched the top `cut`, 'out' for one that can't reach it. Teams
+   * whose place is still open are left out. Returns { teamId: mark }.
+   */
+  function poolMarks(teamIds, matches, opts) {
+    var cut = (opts && opts.cut) || 3;
+    var marks = {};
+    if (!matches.some(function (m) { return !hasScore(m); })) return marks;
+    teamIds.forEach(function (id) {
+      var top = poolRoad(teamIds, matches, id, { cut: cut }).status;
+      if (top === 'out') marks[id] = 'out';
+      else if (top === 'clinched') {
+        marks[id] = poolRoad(teamIds, matches, id, { cut: 1 }).status === 'clinched' ? 'bye' : 'in';
+      }
+    });
+    return marks;
+  }
+
   // ---------------------------------------------------------------------
   // Cross-pool ranking (for bracket seeding)
   // ---------------------------------------------------------------------
@@ -1188,6 +1208,7 @@
     validateScore: validateScore,
     poolStandings: poolStandings,
     poolRoad: poolRoad,
+    poolMarks: poolMarks,
     crossPoolRank: crossPoolRank,
     seedBrackets: seedBrackets,
     bracketTemplate: bracketTemplate,

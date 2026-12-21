@@ -361,6 +361,41 @@ test('poolRoad: "too close to call" names the next game that settles it', () => 
   assert.ok(early > 0, 'some early results were found');
 });
 
+test('poolMarks: x for clinched, e for out, z for a clinched bye', () => {
+  assert.deepEqual(L.poolMarks(ROAD_TEAMS, roadGames()), {}, 'nothing settled with 4 left');
+  assert.deepEqual(L.poolMarks(ROAD_TEAMS, roadGames({ 7: [21, 15], 8: [15, 21] })), { H: 'in', J: 'out', S: 'in' });
+  // H finishes 3-1 and nobody else can pass 2-2.
+  assert.deepEqual(L.poolMarks(ROAD_TEAMS, roadGames({ 7: [15, 21], 8: [21, 15], 9: [21, 15] })), { P: 'out', H: 'bye', J: 'in' });
+  assert.deepEqual(L.poolMarks(ROAD_TEAMS, roadGames({ 7: [15, 21], 8: [21, 15], 9: [21, 15], 10: [21, 15] })), {},
+    'no marks once every game is played');
+});
+
+test('poolMarks hold for every way the last games can end (random pools)', () => {
+  let seed = 23, marked = 0;
+  const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+  const score = () => { const lo = Math.floor(rnd() * 20); return rnd() < 0.5 ? [21, lo] : [lo, 21]; };
+  for (let t = 0; t < 80; t++) {
+    const sched = L.generatePoolSchedule(TEAMS, 1).map((x) => ({ teamA: x.teamA, teamB: x.teamB, scoreA: null, scoreB: null }));
+    const left = 1 + Math.floor(rnd() * 3);
+    sched.slice(0, 10 - left).forEach((m) => { [m.scoreA, m.scoreB] = score(); });
+    const marks = L.poolMarks(TEAMS, sched);
+    marked += Object.keys(marks).length;
+    for (let r = 0; r < 20; r++) {
+      const done = sched.map((m) => (Number.isInteger(m.scoreA) ? m : { ...m, ...((s) => ({ scoreA: s[0], scoreB: s[1] }))(score()) }));
+      const st = L.poolStandings(TEAMS, done);
+      const rank = (id) => st.rows.find((x) => x.teamId === id).rank;
+      const open = (id) => st.unresolvedGroups.some((g) => g.includes(id));
+      Object.entries(marks).forEach(([id, mark]) => {
+        if (open(id)) return; // the host settles it
+        if (mark === 'bye') assert.equal(rank(id), 1, `pool ${t}, ${id}`);
+        if (mark === 'in') assert.ok(rank(id) <= 3, `pool ${t}, ${id}`);
+        if (mark === 'out') assert.ok(rank(id) > 3, `pool ${t}, ${id}`);
+      });
+    }
+  }
+  assert.ok(marked > 20, 'marked ' + marked);
+});
+
 
 // ---------------------------------------------------------------------------
 // Cross-pool ranking

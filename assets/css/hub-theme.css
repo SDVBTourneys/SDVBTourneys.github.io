@@ -920,3 +920,10 @@ button.hub-road-row.is-team .hub-road-res::after { content: '\203A'; display: in
 .hub table.hub-road-table th + th, .hub table.hub-road-table td + td { text-align: right; }
 .hub table.hub-road-table .is-out { color: var(--mute); }
 @media (prefers-reduced-motion: reduce) { .hub-road-line.is-fresh { animation: none; } }
+
+/* Standings marks: x clinched, e out, z clinched bye. Muted, before the
+   name, newspaper style (x-Jack & Rose), never orange (orange is only "you"). The key lists the marks shown. */
+.hub .hub-mark { margin-right: 0.15em; color: var(--mute) !important; white-space: nowrap; }
+.hub .hub-legend.hub-marks-key { margin: 0.6em 0 0; font-size: 14px; line-height: 1.6; }
+.hub .hub-mark-line { display: block; }
+.hub .hub-mark-sym { display: inline-block; min-width: 1.2em; color: #fff; }
