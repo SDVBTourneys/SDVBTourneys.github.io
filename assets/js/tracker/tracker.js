@@ -985,29 +985,47 @@
         '<span class="hub-road-label">' + label + '</span><span class="hub-road-res is-more">Points</span></button>' +
         (isOpen ? pointsTable(road, w.node, id) : '');
     };
-    // Rows that start with the same result share one line, with what
-    // follows from it nested under it ("Noah beats Homer" once, then
-    // "Ross beats Jack" and "Jack beats Ross" under it). Ways in first,
-    // then the ones that depend on more, then ways out.
-    var list = function (items, d) {
+    // Rows that start with the same game share one line for it ("Jim & Pam
+    // vs Jack & Rose"), with each way it can go under it ("Jim & Pam wins")
+    // and what follows from that nested further. Ways in first, then the
+    // ones that depend on more, then ways out.
+    var byRank = function (a, b) { return a.rank - b.rank || a.i - b.i; };
+    var bundle = function (items, keyOf) {
       var groups = [], byKey = {};
       items.forEach(function (o) {
-        var c = o.w.conds[d];
-        var k = c && o.w.conds.length > d + 1 ? condKey(c) : null;
-        if (k && byKey[k]) { byKey[k].items.push(o); return; }
+        var k = keyOf(o);
+        if (k !== null && byKey[k]) { byKey[k].items.push(o); return; }
         var g = { items: [o] };
-        if (k) byKey[k] = g;
+        if (k !== null) byKey[k] = g;
         groups.push(g);
       });
       groups.forEach(function (g) {
         g.rank = Math.min.apply(null, g.items.map(function (o) { return rank(o.w); }));
         g.i = g.items[0].i;
       });
-      groups.sort(function (a, b) { return a.rank - b.rank || a.i - b.i; });
-      return groups.map(function (g) {
+      return groups.sort(byRank);
+    };
+    var head = function (label) { return '<div class="hub-road-row is-group"><span class="hub-road-label">' + label + '</span></div>'; };
+    var nest = function (inner) { return '<div class="hub-road-ways is-nested">' + inner + '</div>'; };
+    var wins = function (c) { return name(c.winner) + ' wins' + (c.by ? ' by ' + byShort(c.by) : ''); };
+    var list = function (items, d) {
+      return bundle(items, function (o) { return o.w.conds[d] ? String(o.w.conds[d].game) : null; }).map(function (g) {
         if (g.items.length === 1) return one(g.items[0], d);
-        return '<div class="hub-road-row is-group"><span class="hub-road-label">' + condText(g.items[0].w.conds[d]) + '</span></div>' +
-          '<div class="hub-road-ways is-nested">' + list(g.items, d + 1) + '</div>';
+        var outs = bundle(g.items, function (o) { return condKey(o.w.conds[d]); });
+        var first = g.items[0].w.conds[d];
+        // One way it goes for all of them: "Jim & Pam beats Jack & Rose", then the rest.
+        if (outs.length === 1) return head(condText(first)) + nest(list(g.items, d + 1));
+        var gm = road.games[first.game];
+        return head(name(gm.teamA) + ' vs ' + name(gm.teamB)) + nest(outs.map(function (og) {
+          var c = og.items[0].w.conds[d];
+          if (og.items.length === 1 && og.items[0].w.conds.length === d + 1) {
+            // The last condition: its result on the same line.
+            var o = og.items[0];
+            var w = Object.assign({}, o.w, { conds: [c] });
+            return one({ w: w, i: o.i }, 0).replace(condText(c), '<span class="hub-road-cond">' + wins(c) + '</span>');
+          }
+          return head(wins(c)) + nest(list(og.items, d + 1));
+        }).join(''));
       }).join('');
     };
     html += list(ans.rows.map(function (w, i) { return { w: w, i: i }; }), 0);

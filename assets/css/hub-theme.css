@@ -955,7 +955,7 @@ button.hub-road-row.is-team .hub-road-res::after { content: '\203A'; display: in
 .hub-road-ticks span { position: absolute; left: calc(11px + (100% - 22px) * var(--f)); transform: translateX(-50%); }
 /* A result shared by several rows, with what follows from it nested under it. */
 .hub-road-row.is-group { min-height: 0; padding-bottom: 0.1em; }
-.hub-road-ways.is-nested { margin-left: 0.1em; }
+.hub-road-ways.is-nested { margin-left: 0.1em; padding-left: 0.75em; }
 @media (prefers-reduced-motion: reduce) { .hub-road-line.is-fresh, .hub-road-ans > .is-fresh { animation: none; } }
 
 /* Standings marks: x clinched, e out, z clinched bye. Muted, before the
