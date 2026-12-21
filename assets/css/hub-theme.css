@@ -929,7 +929,7 @@ button.hub-road-row.is-team .hub-road-res::after { content: '\203A'; display: in
 .hub-road-ans > .is-fresh { animation: hub-fresh-acc 1.6s ease-out; }
 .hub-road-ways { margin-left: 0.3em; padding-left: 0.9em; border-left: 1px solid var(--line); }
 .hub-road-ways .hub-road-row { padding: 0.3em 0; }
-.hub-road-ways .hub-road-row .hub-road-res { white-space: nowrap; }
+.hub-road-ways .hub-road-row .hub-road-res { white-space: nowrap; flex-shrink: 0; }  /* the label wraps instead, so "Win by 10+" never runs past the edge */
 .hub-road-points { padding: 0.1em 0 0.4em; }
 .hub table.hub-road-table { width: auto; margin: 0.2em 0 0.3em; border-collapse: collapse; font-size: 14px; border: 0; }
 .hub table.hub-road-table tbody tr, .hub table.hub-road-table tbody tr:nth-child(2n + 1) { background: none; border: 0; }
