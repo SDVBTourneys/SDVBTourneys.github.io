@@ -410,6 +410,36 @@
   }
 
   /**
+   * The fewest of its own games a team must win to be in whatever else
+   * happens (other results and every margin included), from a poolRoad.
+   * Returns every smallest such set, each a list of indexes into
+   * road.games in schedule order, or [] when no set of wins is enough on
+   * its own (the team needs help, or is already in or out).
+   * "Win both" is the answer only when one win isn't enough.
+   */
+  function roadSureWins(road) {
+    if (road.status !== 'open') return [];
+    var own = [];
+    road.games.forEach(function (g, i) { if (g.teamA === road.teamId || g.teamB === road.teamId) own.push(i); });
+    function sure(node, must) {
+      if (node.type === 'result') return node.result === 'in';
+      if (node.type !== 'split' || own.indexOf(node.game) === -1) return false;
+      return node.branches.every(function (b) {
+        return (must.indexOf(node.game) !== -1 && b.winner !== road.teamId) || sure(b.node, must);
+      });
+    }
+    for (var size = 1; size <= own.length; size++) {
+      var found = [];
+      (function pick(from, set) {
+        if (set.length === size) { if (sure(road.tree, set)) found.push(set); return; }
+        for (var j = from; j < own.length; j++) pick(j + 1, set.concat([own[j]]));
+      })(0, []);
+      if (found.length) return found;
+    }
+    return [];
+  }
+
+  /**
    * Standings marks while pool games are left, from poolRoad: 'bye' for a
    * team that has clinched 1st (pool winners get a bye), 'in' for one that
    * has clinched the top `cut`, 'out' for one that can't reach it. Teams
@@ -1208,6 +1238,7 @@
     validateScore: validateScore,
     poolStandings: poolStandings,
     poolRoad: poolRoad,
+    roadSureWins: roadSureWins,
     poolMarks: poolMarks,
     crossPoolRank: crossPoolRank,
     seedBrackets: seedBrackets,
