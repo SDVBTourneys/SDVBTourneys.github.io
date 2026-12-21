@@ -680,7 +680,7 @@
     var key = ms.map(function (m) { return m.team_a + m.team_b + m.score_a + '-' + m.score_b; }).join();
     if (marksCache[p] && marksCache[p].key === key) return marksCache[p].marks;
     var marks = L.poolMarks(D.byPool[p].map(function (t) { return t.id; }), ms.map(function (m) {
-      return { teamA: m.team_a, teamB: m.team_b, scoreA: m.score_a, scoreB: m.score_b };
+      return { teamA: m.team_a, teamB: m.team_b, scoreA: m.score_a, scoreB: m.score_b, gameNumber: m.game_number };
     }));
     marksCache[p] = { key: key, marks: marks };
     return marks;
@@ -740,8 +740,9 @@
     var key = p + '|' + teamId + '|' + ms.map(function (m) { return m.team_a + m.team_b + m.score_a + '-' + m.score_b; }).join();
     if (roadCache[key]) return roadCache[key];
     var ids = D.byPool[p].map(function (t) { return t.id; });
+    // gameNumber rides along so Your road's game headings can show it ("#8 · A vs B").
     var road = L.poolRoad(ids, ms.map(function (m) {
-      return { teamA: m.team_a, teamB: m.team_b, scoreA: m.score_a, scoreB: m.score_b };
+      return { teamA: m.team_a, teamB: m.team_b, scoreA: m.score_a, scoreB: m.score_b, gameNumber: m.game_number };
     }), teamId);
     roadCache = {};
     roadCache[key] = road;
@@ -908,10 +909,12 @@
       if (node.type === 'table') { rows.push({ conds: conds, kind: 'table', node: node }); return; }
       if (node.type === 'margin') {
         if (roadOwn(road, road.games[node.game])) { rows.push({ conds: conds, kind: 'own', node: node }); return; }
-        var rest = conds.filter(function (c) { return c.game !== node.game; });
-        // "Jim beats Shrek by 20+ · In" first, then "by ≤19 · Out".
+        // The winner stays where the tree split on that game, so rows side by
+        // side are always the ways one game can go; the margin comes last,
+        // once everything it depends on is named. "Shrek & Fiona win by 7+ ·
+        // In" first, then "by ≤6 · Out".
         node.ranges.filter(function (r) { return r.result === 'in'; }).concat(node.ranges.filter(function (r) { return r.result !== 'in'; })).forEach(function (r) {
-          rows.push({ conds: rest.concat([{ game: node.game, winner: node.winner, by: r }]), kind: 'result', result: r.result });
+          rows.push({ conds: conds.concat([{ game: node.game, winner: node.winner, by: r }]), kind: 'result', result: r.result });
         });
         return;
       }
@@ -935,26 +938,35 @@
       if (roadOwn(road, g)) return 'Clearer after ' + youThey(road, 'you', 'they') + ' play ' + name(roadOpp(road, g));
       return 'Clearer after ' + name(g.teamA) + ' vs ' + name(g.teamB);
     };
-    var res = function (result, cls, until) {
+    // When the game that settles it is already named above (or picked),
+    // its winner is known and only the scores are left to tell.
+    var early = function (until, conds) {
+      var g = road.games[until];
+      var known = g && (roadOwn(road, g) || (conds || []).some(function (c) { return c.game === until; }));
+      return known ? 'Depends on the scores' : clearer(until);
+    };
+    var res = function (result, cls, until, conds) {
       return '<span class="hub-road-res is-' + (result === 'out' ? 'out' : result === 'in' ? 'in' : 'open') + (cls || '') + '">' +
-        (result === 'early' ? clearer(until) : RESULT_TEXT[result]) + '</span>';
+        (result === 'early' ? early(until, conds) : RESULT_TEXT[result]) + '</span>';
     };
     var row = function (label, right, out) {
       return '<div class="hub-road-row' + (out ? ' is-out' : '') + '"><span class="hub-road-label">' + label + '</span>' + right + '</div>';
     };
-    var condText = function (c) {
+    var condText = function (c, more) {
       var g = road.games[c.game];
       var loser = c.winner === g.teamA ? g.teamB : g.teamA;
-      // One unit, so a long row wraps at the dot, not inside a name.
-      return '<span class="hub-road-cond">' + name(c.winner) + ' beats ' + name(loser) + (c.by ? ' by ' + byShort(c.by) : '') + '</span>';
+      // One unit, so a long row wraps at the dot, not inside a name. The dot
+      // ends the unit before it, so it never sits on a line of its own.
+      return '<span class="hub-road-cond">' + name(c.winner) + ' beat ' + name(loser) + (c.by ? ' by ' + byShort(c.by) : '') + (more ? ' \u00b7' : '') + '</span>';
     };
+    var condsText = function (cs) { return cs.map(function (c, j) { return condText(c, j < cs.length - 1); }).join(' '); };
     var ownVerb = function (node) { return node.winner === road.teamId ? 'Win' : 'Lose'; };
     // The picks settle it.
     if (ans.node.type === 'result') {
       var r = ans.node.result;
       var label = r === 'in' ? they('You\u2019re in', 'They\u2019re in') + ', whatever else happens'
         : r === 'out' ? they('You\u2019re out', 'They\u2019re out') + ' with these results'
-        : r === 'early' ? clearer(ans.node.until)
+        : r === 'early' ? early(ans.node.until)
         : 'The host decides the tie';
       return '<div class="hub-road-ans">' + row(label, r === 'in' ? res(r, ' is-settled') : r === 'out' ? res(r) : '', r === 'out') + '</div>';
     }
@@ -973,11 +985,25 @@
     var condKey = function (c) { return c.game + '|' + c.winner + '|' + (c.by ? c.by.from + '-' + c.by.to : ''); };
     var one = function (o, d) {
       var w = o.w, i = o.i;
-      var label = w.conds.length ? w.conds.slice(d).map(condText).join(' \u00b7 ') : 'Otherwise';
-      if (w.kind === 'result') return row(label, res(w.result, '', w.until), w.result === 'out');
+      // A margin later on the row joins its game where it first comes up
+      // ("Shrek & Fiona win by 7+ · Jim & Pam beat Jack & Rose").
+      var rest = w.conds.slice(d);
+      var shown = rest.map(function (c, j) {
+        var m = c.by ? null : rest.slice(j + 1).filter(function (x) { return x.game === c.game && x.by; })[0];
+        return m ? Object.assign({}, c, { by: m.by }) : c;
+      }).filter(function (c, j) {
+        return !(rest[j].by && rest.slice(0, j).some(function (x) { return x.game === c.game && !x.by; }));
+      });
+      var label = w.conds.length ? condsText(shown) : 'Otherwise';
+      if (w.kind === 'result') return row(label, res(w.result, '', w.until, w.conds), w.result === 'out');
       if (w.kind === 'own') {
+        // The team's own margin is one more condition, named like the others
+        // ("Ross & Rachel beat Jack & Rose by 10+"), so it's clear whose game it is.
         var ins = w.node.ranges.filter(function (rg) { return rg.result === 'in'; });
-        return ins.length ? row(label, '<span class="hub-road-res is-in">' + ownVerb(w.node) + ' by ' + ins.map(byShort).join(' or ') + '</span>') : row(label, res('out'), true);
+        if (!ins.length) return row(label, res('out'), true);
+        var by = ins.map(function (rg) { return { game: w.node.game, winner: w.node.winner, by: rg }; });
+        var mine = condText(by[0]).replace(/<\/span>$/, '') + by.slice(1).map(function (c) { return ' or ' + byShort(c.by); }).join('') + '</span>';
+        return row(shown.length ? condsText(shown).replace(/<\/span>$/, ' \u00b7</span>') + ' ' + mine : mine, res('in'));
       }
       var id = sig + '#' + i;
       var isOpen = open === id;
@@ -1009,7 +1035,7 @@
     };
     var head = function (label) { return '<div class="hub-road-row is-group"><span class="hub-road-label">' + label + '</span></div>'; };
     var nest = function (inner) { return '<div class="hub-road-ways is-nested">' + inner + '</div>'; };
-    var wins = function (c) { return name(c.winner) + ' wins' + (c.by ? ' by ' + byShort(c.by) : ''); };
+    var wins = function (c) { return name(c.winner) + ' win' + (c.by ? ' by ' + byShort(c.by) : ''); };
     // A branch with more under it stays closed until tapped, like Points.
     // Its label is the answer when one result of the next game is the only
     // way in ("In if Ross & Rachel wins"), else "Depends".
@@ -1033,6 +1059,16 @@
         '<span class="hub-road-label"><span class="hub-road-cond">' + label + '</span></span><span class="hub-road-res is-more">' + summary(items, d + 1) + '</span></button>' +
         (isOpen ? nest(list(items, d + 1)) : '');
     };
+    var byRankI = function (a, b) { return rank(a.w) - rank(b.w) || a.i - b.i; };
+    // A row that starts with how game d went, worded "Homer & Marge win"
+    // under that game's heading.
+    var outcomeRow = function (o, d) {
+      var c = o.w.conds[d];
+      return one(o, d).replace(condText(c).slice(0, -7), '<span class="hub-road-cond">' + wins(c));
+    };
+    // Two levels at most. Inside a branch (d >= 1) rows that start with the
+    // same game still sit under its grey heading, like the top level, but
+    // nothing opens further: what's left is on the row, joined by a dot.
     var list = function (items, d) {
       return bundle(items, function (o) { return o.w.conds[d] ? String(o.w.conds[d].game) : null; },
         function (g) { return g.items.length === 1; }).map(function (g) {
@@ -1040,16 +1076,17 @@
         var outs = bundle(g.items, function (o) { return condKey(o.w.conds[d]); },
           function (og) { return og.items.length === 1 && og.items[0].w.conds.length === d + 1; });
         var first = g.items[0].w.conds[d];
-        // One way it goes for all of them: "Jim & Pam beats Jack & Rose", then the rest.
-        if (outs.length === 1) return branch(first, g.items, d, condText(first).replace(/^<span class="hub-road-cond">|<\/span>$/g, ''));
+        if (outs.length === 1) {
+          // One way it goes for all of them: "Jim & Pam beat Jack & Rose", then the rest.
+          if (d >= 1) return g.items.slice().sort(byRankI).map(function (o) { return one(o, d); }).join('');
+          return branch(first, g.items, d, condText(first).replace(/^<span class="hub-road-cond">|<\/span>$/g, ''));
+        }
         var gm = road.games[first.game];
-        return head(name(gm.teamA) + ' vs ' + name(gm.teamB)) + nest(outs.map(function (og) {
+        return head((gm.gameNumber ? '#' + gm.gameNumber + ' \u00b7 ' : '') + name(gm.teamA) + ' vs ' + name(gm.teamB)) + nest(outs.map(function (og) {
           var c = og.items[0].w.conds[d];
-          if (og.items.length === 1 && og.items[0].w.conds.length === d + 1) {
-            // The last condition: its result on the same line.
-            var o = og.items[0];
-            var w = Object.assign({}, o.w, { conds: [c] });
-            return one({ w: w, i: o.i }, 0).replace(condText(c), '<span class="hub-road-cond">' + wins(c) + '</span>');
+          // The last condition, or no deeper level: the result on the same line.
+          if (d >= 1 || (og.items.length === 1 && og.items[0].w.conds.length === d + 1)) {
+            return og.items.slice().sort(byRankI).map(function (o) { return outcomeRow(o, d); }).join('');
           }
           return branch(c, og.items, d, wins(c));
         }).join(''));
@@ -1081,7 +1118,7 @@
     };
     var rowFull = function (r) {
       var by = ' by <b>' + r + '</b>';
-      if (!roadOwn(road, rg)) return roadName(rw) + ' beats ' + roadName(other(rg, rw)) + by;
+      if (!roadOwn(road, rg)) return roadName(rw) + ' beat ' + roadName(other(rg, rw)) + by;
       return (rw === road.teamId ? 'Beat ' : 'Lose to ') + roadName(roadOpp(road, rg)) + by;
     };
     var p = function (text, cls) { return '<p class="hub-road-rule' + (cls || '') + '">' + text + '</p>'; };
@@ -2506,7 +2543,7 @@
 
   function gameShort(id) {
     var p = id.split('-');
-    if (p[1] === 'F') return 'F';
+    if (p[1] === 'F') return 'Final';
     return (p[1] === 'R1' ? 'G' : p[1]) + p[p.length - 1];
   }
 
