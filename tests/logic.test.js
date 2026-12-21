@@ -254,6 +254,7 @@ function walkRoad(road, results) {
     const a = margin(at(n.rows.game)), b = margin(at(n.cols.game));
     const cell = n.lines.find((x) => a >= x.from && a <= x.to).cell;
     if (cell.kind === 'mixed') return 'early';
+    if (cell.kind === 'between') return b >= cell.n && b <= cell.m ? 'in' : 'out';
     return cell.kind === 'any' || (cell.kind === 'atLeast' && b >= cell.n) || (cell.kind === 'atMost' && b <= cell.n) ? 'in' : 'out';
   }
 }
@@ -342,49 +343,6 @@ test('roadSureWins: winning those games always ends in the top 3 (random pools)'
     }
   }
   assert.ok(checked > 100, 'checked ' + checked);
-});
-
-test('roadMarginRule: a rule of thumb for a points table', () => {
-  const table = (lines) => ({ type: 'table', lines: lines.map(([from, to, kind, n]) => ({ from, to, cell: { kind, n } })) });
-  // Win by x, lose by at most ...: "your loss is smaller than your win".
-  assert.deepEqual(L.roadMarginRule(table([[2, 2, 'atMost', 3], [3, 4, 'atMost', 4], [5, 6, 'atMost', 5], [7, 7, 'atMost', 8],
-    [8, 8, 'atMost', 10], [9, 9, 'atMost', 12], [10, 10, 'atMost', 14], [11, 11, 'atMost', 16], [12, 12, 'atMost', 18],
-    [13, 13, 'atMost', 20], [14, 21, 'any']])), { kind: 'atMost', slope: 1, c: -1 });
-  // Lose by x, a rival must win by 2x + 4: slope 1 would need a 13-point gap.
-  assert.deepEqual(L.roadMarginRule(table([[2, 2, 'atLeast', 8], [3, 3, 'atLeast', 10], [4, 4, 'atLeast', 12], [5, 5, 'atLeast', 14],
-    [6, 6, 'atLeast', 16], [7, 7, 'atLeast', 18], [8, 8, 'atLeast', 20], [9, 21, 'none']])), { kind: 'atLeast', slope: 2, c: 4 });
-  // Too close to call somewhere: no rule.
-  assert.equal(L.roadMarginRule(table([[2, 2, 'atLeast', 13], [3, 4, 'mixed'], [5, 21, 'any']])), null);
-});
-
-test('roadMarginRule is always safe (random pools)', () => {
-  let seed = 31;
-  const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
-  const lo = () => Math.floor(rnd() * 20);
-  let rules = 0;
-  const visit = (n) => {
-    if (n.type === 'split') return n.branches.forEach((b) => visit(b.node));
-    if (n.type !== 'table') return;
-    const rule = L.roadMarginRule(n);
-    if (!rule) return;
-    rules++;
-    for (let x = 2; x <= 21; x++) {
-      const cell = n.lines.find((l) => x >= l.from && x <= l.to).cell;
-      for (let y = 2; y <= 21; y++) {
-        const t = rule.slope * x + rule.c;
-        if (rule.kind === 'atMost' ? y > t : y < t) continue;
-        const isIn = cell.kind === 'any' || (cell.kind === 'atMost' && y <= cell.n) || (cell.kind === 'atLeast' && y >= cell.n);
-        assert.ok(isIn, `x ${x} y ${y} ${JSON.stringify(rule)}`);
-      }
-    }
-  };
-  for (let t = 0; t < 80; t++) {
-    const sched = L.generatePoolSchedule(TEAMS, 1).map((x) => ({ teamA: x.teamA, teamB: x.teamB }));
-    const left = 3 + Math.floor(rnd() * 2);
-    const now = sched.map((m, i) => (i < 10 - left ? (rnd() < 0.5 ? { ...m, scoreA: 21, scoreB: lo() } : { ...m, scoreA: lo(), scoreB: 21 }) : { ...m, scoreA: null, scoreB: null }));
-    for (const team of TEAMS) visit(L.poolRoad(TEAMS, now, team).tree);
-  }
-  assert.ok(rules > 5, 'rules checked: ' + rules);
 });
 
 test('poolRoad: clinched and out', () => {

@@ -242,7 +242,11 @@
    *   { type: 'margin', game: i, winner, ranges: [{ from, to, result }] }
    *   { type: 'table', rows: { game, winner }, cols: { game, winner },
    *     lines: [{ from, to, cell: { kind, n } }] }
-   *     kind: 'any', 'none', 'atLeast' (n+), 'atMost' (n or fewer)
+   *     kind: 'any', 'none', 'atLeast' (n+), 'atMost' (n or fewer),
+   *     'between' (n to m), 'mixed' (runs: [{ from, to }], several runs);
+   *     tied: the teams level on wins with this one (points among them
+   *     decide), spots: how many of them get in, diff: { id: point
+   *     difference so far in games between them }
    * i indexes games. Margins run 2..21; to = 21 means "or more".
    */
   var MARGIN_MIN = 2;
@@ -314,7 +318,22 @@
           grid[a].push(place(winners, ms));
         }
       }
-      return marginLeaf(vars, winners, grid);
+      var node = marginLeaf(vars, winners, grid);
+      // The teams level on wins with this one, ranked by points among them:
+      // how many of them get in, and their point difference so far in
+      // games between them.
+      if (node.type === 'table') {
+        node.tied = level;
+        node.spots = cut - above;
+        node.diff = {};
+        level.forEach(function (id) { node.diff[id] = 0; });
+        finals.forEach(function (m) {
+          if (node.diff[m.teamA] === undefined || node.diff[m.teamB] === undefined) return;
+          node.diff[m.teamA] += m.scoreA - m.scoreB;
+          node.diff[m.teamB] += m.scoreB - m.scoreA;
+        });
+      }
+      return node;
     }
 
     function marginLeaf(vars, winners, grid) {
@@ -356,7 +375,16 @@
       if (ins.length === row.length) return { kind: 'any' };
       if (contiguous && ins[ins.length - 1] === MARGIN_MAX) return { kind: 'atLeast', n: ins[0] };
       if (contiguous && ins[0] === MARGIN_MIN) return { kind: 'atMost', n: ins[ins.length - 1] };
-      return { kind: 'mixed' };
+      // A window in the middle: too small and too big a margin both fail.
+      if (contiguous) return { kind: 'between', n: ins[0], m: ins[ins.length - 1] };
+      // Several runs: in, out for a few points, in again (a margin can
+      // push one rival past the team and, bigger, pull another below it).
+      var runs = [];
+      ins.forEach(function (x) {
+        var last = runs[runs.length - 1];
+        if (last && last.to === x - 1) last.to = x; else runs.push({ from: x, to: x });
+      });
+      return { kind: 'mixed', runs: runs };
     }
 
     function score(node) {
@@ -437,51 +465,6 @@
       if (found.length) return found;
     }
     return [];
-  }
-
-  /**
-   * A rule of thumb for a poolRoad 'table' node, which says how the margin
-   * of one game (y, the columns) must compare with the margin of another
-   * (x, the rows): y <= slope * x + c ('atMost') or y >= slope * x + c
-   * ('atLeast'), slope 1 or 2. The rule is always safe: every pair of
-   * margins it allows gets the team in. It may be stricter than the table,
-   * so the hub shows the exact numbers next to it. Returns
-   * { kind, slope, c } or null when no such rule is close enough to help
-   * (it would be on average more than 4 points stricter, or allow almost
-   * nothing). Slope 1 with a gap of at most 4 points is preferred, as
-   * the easiest to read.
-   */
-  function roadMarginRule(node) {
-    var pts = [];
-    node.lines.forEach(function (l) { for (var x = l.from; x <= l.to; x++) pts.push({ x: x, cell: l.cell }); });
-    if (pts.some(function (p) { return p.cell.kind === 'mixed'; })) return null;
-    var kinds = pts.map(function (p) { return p.cell.kind; }).filter(function (k) { return k === 'atMost' || k === 'atLeast'; });
-    if (!kinds.length || kinds.some(function (k) { return k !== kinds[0]; })) return null;
-    var kind = kinds[0];
-    var found = [];
-    [1, 2].forEach(function (slope) {
-      var c = null;
-      pts.forEach(function (p) {
-        var k = p.cell.kind, v = null;
-        if (kind === 'atMost') v = k === 'atMost' ? p.cell.n - slope * p.x : k === 'none' ? MARGIN_MIN - 1 - slope * p.x : null;
-        else v = k === 'atLeast' ? p.cell.n - slope * p.x : k === 'none' ? MARGIN_MAX + 1 - slope * p.x : null;
-        if (v !== null) c = c === null ? v : kind === 'atMost' ? Math.min(c, v) : Math.max(c, v);
-      });
-      var slack = 0, counted = 0, usable = 0;
-      pts.forEach(function (p) {
-        var t = Math.max(MARGIN_MIN - 1, Math.min(MARGIN_MAX + 1, slope * p.x + c));
-        if (kind === 'atMost' ? t >= MARGIN_MIN : t <= MARGIN_MAX) usable++;
-        if (p.cell.kind === kind) { slack += Math.abs(p.cell.n - t); counted++; }
-      });
-      var avg = slack / counted;
-      var open = pts.filter(function (p) { return p.cell.kind !== 'none'; }).length;
-      // A slope-1 rule reads well only with a small gap ("4 points bigger").
-      if (avg <= 4 && usable * 2 >= open && (slope === 2 || Math.abs(c) <= 4)) found.push({ kind: kind, slope: slope, c: c, avg: avg });
-    });
-    // "Smaller than your win" reads easier than "twice your win plus 2",
-    // so slope 2 only when slope 1 doesn't fit.
-    var best = found[0];
-    return best ? { kind: best.kind, slope: best.slope, c: best.c } : null;
   }
 
   /**
@@ -1284,7 +1267,6 @@
     poolStandings: poolStandings,
     poolRoad: poolRoad,
     roadSureWins: roadSureWins,
-    roadMarginRule: roadMarginRule,
     poolMarks: poolMarks,
     crossPoolRank: crossPoolRank,
     seedBrackets: seedBrackets,

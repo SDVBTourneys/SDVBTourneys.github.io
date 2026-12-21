@@ -53,7 +53,6 @@
     roadOpen: {}, // per pool and team ("A|TA3", "A|list"): the tree is open
     roadPicks: {}, // per road ("A|TA3"): { 'teamA|teamB': picked winner }
     roadPoints: null, // { key, id }: the open points table, one at a time
-    roadSlide: {}, // per points slider: the margin it is set to
     roadMore: {}, // per road: which nested branches are open
     roadTeam: null,
     roadSeen: null,
@@ -984,7 +983,7 @@
       var isOpen = open === id;
       return '<button type="button" class="hub-road-row is-tap" data-act="road-points" data-id="' + esc(id) + '" aria-expanded="' + isOpen + '">' +
         '<span class="hub-road-label">' + label + '</span><span class="hub-road-res is-more">Points</span></button>' +
-        (isOpen ? pointsTable(road, w.node, id) : '');
+        (isOpen ? pointsTable(road, w.node) : '');
     };
     // Rows that start with the same game share one line for it ("Jim & Pam
     // vs Jack & Rose"), with each way it can go under it ("Jim & Pam wins")
@@ -1060,78 +1059,55 @@
     return html + '</div></div>';
   }
 
-  // Where margins decide it: a rule of thumb in words when there is a safe
-  // one (logic.js roadMarginRule), then a slider for the first game's
-  // margin with the exact answer for it underneath, updated as it moves.
-  //   You're in if your loss to Homer & Marge is smaller than your win over Jim & Pam.
-  //   If you beat Jim & Pam by 7, you can lose to Homer & Marge by 8 or less.
-  var roadSlides = {}; // slider id -> function (margin) giving the answer's html
-  function pointsTable(road, n, id) {
-    var rg = road.games[n.rows.game], cg = road.games[n.cols.game];
+  // Where margins decide it: the team ends level on wins with two or more
+  // others, ranked by point difference in games between them. Shortcuts
+  // first, then the tie itself, so a player can work out the rest (the
+  // games still to play between them are the ones named above it):
+  //   Beat Homer & Marge by 8 or more and you're in, whatever else happens.
+  //   3-way tie on wins: the top 2 go through, by point difference in games between them.
+  //     Shrek & Fiona   +4
+  //     Jim & Pam        0
+  //     Jack & Rose     −4
+  function pointsTable(road, n) {
+    var rg = road.games[n.rows.game];
     var T = function (you, they) { return youThey(road, you, they); };
     var other = function (g, w) { return w === g.teamA ? g.teamB : g.teamA; };
-    var won = function (g, w) { return w === road.teamId; };
-    // "your win over Jim & Pam", "your loss to Homer & Marge", "Noah & Allie's win over Homer & Marge"
-    var noun = function (g, w) {
-      if (!roadOwn(road, g)) return roadName(w) + '\u2019s win over ' + roadName(other(g, w));
-      return T('your', 'their') + (won(g, w) ? ' win over ' : ' loss to ') + roadName(roadOpp(road, g));
+    var rw = n.rows.winner;
+    var range = function (a, b) {
+      if (a === b) return String(a);
+      if (b >= L.WIN_SCORE) return a + ' or more';
+      if (a <= 2) return b + ' or less';
+      return a + ' to ' + b;
     };
-    // "you beat Jim & Pam", "you lose to Homer & Marge", "Noah & Allie beats Homer & Marge"
-    var clause = function (g, w) {
-      if (!roadOwn(road, g)) return roadName(w) + ' beats ' + roadName(other(g, w));
-      return T('you', 'they') + (won(g, w) ? ' beat ' : ' lose to ') + roadName(roadOpp(road, g));
+    var rowFull = function (r) {
+      var by = ' by <b>' + r + '</b>';
+      if (!roadOwn(road, rg)) return roadName(rw) + ' beats ' + roadName(other(rg, rw)) + by;
+      return (rw === road.teamId ? 'Beat ' : 'Lose to ') + roadName(roadOpp(road, rg)) + by;
     };
-    var inWord = T('you\u2019re in', 'they\u2019re in');
-    var lines = n.lines;
-    var last = lines[lines.length - 1];
-    // The slider stops where the answer stops changing ("14 or more").
-    var max = last.to >= L.WIN_SCORE && last.from < last.to ? last.from : L.WIN_SCORE;
-    var cellAt = function (x) { return lines.filter(function (l) { return x >= l.from && x <= l.to; })[0].cell; };
-    var then = function (c) {
-      if (c.kind === 'any') return inWord + ' whatever the other score';
-      if (c.kind === 'none') return T('you\u2019re out', 'they\u2019re out');
-      if (c.kind === 'mixed') return 'it\u2019s too close to call';
-      var bound = ' by ' + c.n + (c.kind === 'atLeast' ? ' or more' : ' or less');
-      if (!roadOwn(road, cg)) return T('you need ', 'they need ') + roadName(n.cols.winner) + ' to beat ' + roadName(other(cg, n.cols.winner)) + bound;
-      if (!won(cg, n.cols.winner) && c.kind === 'atMost') return T('you can lose to ', 'they can lose to ') + roadName(roadOpp(road, cg)) + bound;
-      return T('you need to ', 'they need to ') + (won(cg, n.cols.winner) ? 'beat ' : 'lose to ') + roadName(roadOpp(road, cg)) + bound;
-    };
-    var answer = function (x) {
-      var at = x >= max && max < L.WIN_SCORE ? x + ' or more' : String(x);
-      var s = 'If ' + clause(rg, n.rows.winner) + ' by <b>' + at + '</b>, ' + then(cellAt(x)) + '.';
-      return s.replace(/ by (\d+) or (more|less)\.$/, ' by <b>$1</b> or $2.');
-    };
+    var p = function (text, cls) { return '<p class="hub-road-rule' + (cls || '') + '">' + text + '</p>'; };
     var html = '<div class="hub-road-points">';
-    var rule = L.roadMarginRule(n);
-    if (rule) {
-      var c = rule.c, rel;
-      if (rule.slope === 2) {
-        rel = (rule.kind === 'atLeast' ? 'at least' : 'no more than') + ' twice ' + noun(rg, n.rows.winner) + (c > 0 ? ' plus ' + c : c < 0 ? ' minus ' + -c : '');
-      } else if (rule.kind === 'atMost') {
-        rel = (c === 0 ? 'no bigger than ' : c === -1 ? 'smaller than ' : c < 0 ? 'at least ' + -c + ' points smaller than ' : 'no more than ' + c + ' points bigger than ') + noun(rg, n.rows.winner);
-      } else {
-        rel = (c === 0 ? 'at least as big as ' : c === 1 ? 'bigger than ' : c > 0 ? 'at least ' + c + ' points bigger than ' : 'no more than ' + -c + ' points smaller than ') + noun(rg, n.rows.winner);
-      }
-      html += '<p class="hub-road-rule">' + inWord.charAt(0).toUpperCase() + inWord.slice(1) + ' if ' + noun(cg, n.cols.winner) + ' is ' + rel + '.</p>';
+    // Bands of the first game's margin that settle it on their own.
+    var bands = [];
+    n.lines.forEach(function (l) {
+      var k = l.cell.kind === 'any' || l.cell.kind === 'none' ? l.cell.kind : 'open';
+      var b = bands[bands.length - 1];
+      if (b && b.k === k) b.to = l.to; else bands.push({ k: k, from: l.from, to: l.to });
+    });
+    bands.filter(function (b) { return b.k === 'any'; }).forEach(function (b) {
+      html += p(rowFull(range(b.from, b.to)) + ' and ' + T('you\u2019re in', 'they\u2019re in') + ', whatever else happens.');
+    });
+    bands.filter(function (b) { return b.k === 'none'; }).forEach(function (b) {
+      html += p(rowFull(range(b.from, b.to)) + ' and ' + T('you\u2019re out', 'they\u2019re out') + '.');
+    });
+    var tied = (n.tied || []).slice().sort(function (a, b) { return n.diff[b] - n.diff[a]; });
+    if (tied.length) {
+      var spots = n.spots === 1 ? 'only the top team goes through' : 'the top ' + n.spots + ' go through';
+      var sign = function (d) { return d > 0 ? '+' + d : d < 0 ? '\u2212' + -d : '0'; };
+      html += p('<b>' + tied.length + '-way tie</b> on wins: ' + spots + ', by point difference in games between them. So far:', ' is-tie') +
+        '<div class="hub-road-tie">' + tied.map(function (id) {
+          return '<div class="hub-road-tie-row"><span>' + roadName(id) + '</span><span class="hub-road-tie-n">' + sign(n.diff[id]) + '</span></div>';
+        }).join('') + '</div>';
     }
-    if (last.cell.kind === 'any' && max < L.WIN_SCORE) {
-      html += '<p class="hub-road-rule">If ' + clause(rg, n.rows.winner) + ' by ' + max + ' or more, the other score doesn\u2019t matter.</p>';
-    }
-    var sid = 'road-slide-' + id.replace(/[^\w-]/g, '_');
-    var v = state.roadSlide[sid] || 2;
-    if (v > max) v = max;
-    roadSlides[sid] = answer;
-    var pct = function (x) { return (x - 2) / (max - 2) * 100; };
-    var step = max - 2 > 12 ? 4 : max - 2 > 6 ? 2 : 1;
-    var ticks = [];
-    for (var t = 2; t < max; t += step) if (max - t >= step / 2 || t === 2) ticks.push(t);
-    ticks.push(max);
-    html += '<p class="hub-road-read" id="' + sid + '-out" aria-live="polite">' + answer(v) + '</p>' +
-      '<input type="range" class="hub-road-slide" id="' + sid + '" min="2" max="' + max + '" step="1" value="' + v + '" style="--p:' + pct(v) + '%"' +
-      ' aria-label="' + esc(T('Your', 'Their') + ' margin') + '">' +
-      '<div class="hub-road-ticks" aria-hidden="true">' + ticks.map(function (x) {
-        return '<span style="--f:' + pct(x) / 100 + '">' + (x === max && max < L.WIN_SCORE ? x + '+' : x) + '</span>';
-      }).join('') + '</div>';
     return html + '</div>';
   }
 
@@ -3371,15 +3347,6 @@
 
   function onInput(ev) {
     var id = ev.target.id;
-    if (roadSlides[id]) {
-      // Points slider: update its answer in place, so dragging stays smooth.
-      var v = +ev.target.value;
-      state.roadSlide[id] = v;
-      ev.target.style.setProperty('--p', (v - +ev.target.min) / (+ev.target.max - +ev.target.min) * 100 + '%');
-      var out = document.getElementById(id + '-out');
-      if (out) out.innerHTML = roadSlides[id](v);
-      return;
-    }
     var e = state.entry;
     if (!e) return;
     if (id === 'hub-sa') e.a = ev.target.value;
