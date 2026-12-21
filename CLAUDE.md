@@ -61,8 +61,14 @@ secrets, personal details or real event codes in it.
 - Your team is shown by an orange name only, not by highlighting the row.
 - Bold means the winner. Muted `--mute` text is for secondary details.
 - Tap targets are at least 44px tall.
-- Tiebreak notes: once a pool is done, one for every tie. During pool play,
-  only for a tie the rules order differently from DIFF, worded "for now".
+- Point diff is hidden from pool standings (pool table, Home All pools,
+  My team): seeing a big negative number discourages teams doing poorly.
+  It shows only where it decides something: 3-way tie notes, Your road's
+  margin tables, and the "How seeding works" dropdown (diff only for teams
+  on the same place and wins). Swiss and the host page still show it.
+- Tiebreak notes: one for every tie, worded "for now" during pool play.
+  Ties the rules can't split yet share one line saying they are listed by
+  point diff for now.
 
 ## Template quirks
 - `main.css` forces `color: #fff !important` on buttons. Overriding it
