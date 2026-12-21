@@ -929,16 +929,35 @@ button.hub-road-row.is-team .hub-road-res::after { content: '\203A'; display: in
 .hub-road-ways { margin-left: 0.3em; padding-left: 0.9em; border-left: 1px solid var(--line); }
 .hub-road-ways .hub-road-row { padding: 0.3em 0; }
 .hub-road-ways .hub-road-row .hub-road-res { white-space: nowrap; flex-shrink: 0; }  /* the label wraps instead, so "Win by 10+" never runs past the edge */
-.hub-road-points { padding: 0.1em 0 0.4em; }
-.hub table.hub-road-table { width: auto; margin: 0.2em 0 0.3em; border-collapse: collapse; font-size: 14px; border: 0; }
-.hub table.hub-road-table tbody tr, .hub table.hub-road-table tbody tr:nth-child(2n + 1) { background: none; border: 0; }
-.hub table.hub-road-table th {
-  padding: 0.25em 1em 0.25em 0; font-size: 13px; font-weight: 400; letter-spacing: 0; text-transform: none;
-  color: var(--mute); text-align: left; white-space: nowrap; border: 0;
+.hub-road-points { padding: 0.1em 0 0.6em; }
+.hub .hub-road-rule, .hub .hub-road-read { margin: 0; padding: 0.3em 0; line-height: 1.35; }
+.hub-road-read { min-height: 2.7em; }  /* two lines, so the slider doesn't jump as the answer changes length */
+.hub-road-read b { font-weight: 600; }
+/* Points slider: a thin line, blue up to the handle, an outlined round handle. 44px tall to grab. */
+.hub input.hub-road-slide {
+  -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 44px; margin: 0; padding: 0;
+  border: 0; background: none; cursor: pointer; --thumb: 22px;
 }
-.hub table.hub-road-table th .hub-tie-name { color: inherit; }
-.hub table.hub-road-table td { padding: 0.25em 0 0.25em 0.75em; text-align: right; white-space: nowrap; border: 0; }
-.hub table.hub-road-table .is-out { color: var(--mute); }
+.hub input.hub-road-slide::-webkit-slider-runnable-track {
+  height: 2px; border: 0;
+  background: linear-gradient(to right, var(--sys) 0 var(--p, 0%), rgba(255, 255, 255, 0.22) var(--p, 0%) 100%);
+}
+.hub input.hub-road-slide::-moz-range-track { height: 2px; background: rgba(255, 255, 255, 0.22); }
+.hub input.hub-road-slide::-moz-range-progress { height: 2px; background: var(--sys); }
+.hub input.hub-road-slide::-webkit-slider-thumb {
+  -webkit-appearance: none; width: var(--thumb); height: var(--thumb); margin-top: -10px; border-radius: 50%;
+  border: 2px solid var(--sys); background: #1b1d21; box-sizing: border-box;
+}
+.hub input.hub-road-slide::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--sys); background: #1b1d21; }
+.hub input.hub-road-slide:focus-visible { outline: 2px solid var(--sys); outline-offset: 2px; }
+/* Tick labels line up with where the handle's centre sits at that value. */
+.hub-road-ticks { position: relative; height: 1.2em; margin-top: -0.4em; font-size: 13px; color: var(--mute); }
+.hub-road-ticks span { position: absolute; left: calc(11px + (100% - 22px) * var(--f)); transform: translateX(-50%); }
+/* A result shared by several rows, with what follows from it nested under it. */
+.hub-road-row.is-group { min-height: 0; padding-bottom: 0.1em; }
+.hub-road-ways.is-nested { margin-left: 0.1em; padding-left: 0.75em; }
+/* A team named inside a blue opener ("In if Ross & Rachel wins") stays blue; yours stays orange. */
+.hub-road-res.is-more .hub-tie-name:not(.is-me) { color: inherit; }
 @media (prefers-reduced-motion: reduce) { .hub-road-line.is-fresh, .hub-road-ans > .is-fresh { animation: none; } }
 
 /* Standings marks: x clinched, e out, z clinched bye. Muted, before the
