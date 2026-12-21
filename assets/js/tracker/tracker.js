@@ -1010,8 +1010,8 @@
     var nest = function (inner) { return '<div class="hub-road-ways is-nested">' + inner + '</div>'; };
     var wins = function (c) { return name(c.winner) + ' wins' + (c.by ? ' by ' + byShort(c.by) : ''); };
     // A branch with more under it stays closed until tapped, like Points.
-    // Its label is the answer when one result of the next game gets the
-    // team in ("In if Ross & Rachel wins"), else "Depends".
+    // Its label is the answer when one result of the next game is the only
+    // way in ("In if Ross & Rachel wins"), else "Depends".
     var moreOpen = state.roadMore[key] || {};
     var summary = function (items, d) {
       var g = items[0].w.conds[d] && items[0].w.conds[d].game;
@@ -1019,7 +1019,10 @@
       var ins = items.filter(function (o) { return o.w.kind === 'result' && o.w.result === 'in' && o.w.conds.length === d + 1; });
       var winners = {};
       items.forEach(function (o) { winners[condKey(o.w.conds[d])] = true; });
-      if (ins.length === 1 && Object.keys(winners).length === 2) return 'In if ' + wins(ins[0].w.conds[d]);
+      // Only when it's the one way in: every other result is out.
+      var rest = items.filter(function (o) { return o !== ins[0]; });
+      var allOut = rest.every(function (o) { return o.w.kind === 'result' && o.w.result === 'out'; });
+      if (ins.length === 1 && Object.keys(winners).length === 2 && allOut) return 'In if ' + wins(ins[0].w.conds[d]);
       return 'Depends';
     };
     var branch = function (c, items, d, label) {
