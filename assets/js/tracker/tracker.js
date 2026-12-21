@@ -984,10 +984,14 @@
     var condKey = function (c) { return c.game + '|' + c.winner + '|' + (c.by ? c.by.from + '-' + c.by.to : ''); };
     var one = function (o, d) {
       var w = o.w, i = o.i;
-      // A winner that a margin later on the same row repeats ("Shrek & Fiona
-      // win by 7+") is left out.
-      var shown = w.conds.slice(d).filter(function (c, j, a) {
-        return c.by || !a.slice(j + 1).some(function (x) { return x.game === c.game && x.by; });
+      // A margin later on the row joins its game where it first comes up
+      // ("Shrek & Fiona win by 7+ · Jim & Pam beat Jack & Rose").
+      var rest = w.conds.slice(d);
+      var shown = rest.map(function (c, j) {
+        var m = c.by ? null : rest.slice(j + 1).filter(function (x) { return x.game === c.game && x.by; })[0];
+        return m ? Object.assign({}, c, { by: m.by }) : c;
+      }).filter(function (c, j) {
+        return !(rest[j].by && rest.slice(0, j).some(function (x) { return x.game === c.game && !x.by; }));
       });
       var label = w.conds.length ? condsText(shown) : 'Otherwise';
       if (w.kind === 'result') return row(label, res(w.result, '', w.until, w.conds), w.result === 'out');
@@ -1054,26 +1058,34 @@
         '<span class="hub-road-label"><span class="hub-road-cond">' + label + '</span></span><span class="hub-road-res is-more">' + summary(items, d + 1) + '</span></button>' +
         (isOpen ? nest(list(items, d + 1)) : '');
     };
+    var byRankI = function (a, b) { return rank(a.w) - rank(b.w) || a.i - b.i; };
+    // A row that starts with how game d went, worded "Homer & Marge win"
+    // under that game's heading.
+    var outcomeRow = function (o, d) {
+      var c = o.w.conds[d];
+      return one(o, d).replace(condText(c).slice(0, -7), '<span class="hub-road-cond">' + wins(c));
+    };
+    // Two levels at most. Inside a branch (d >= 1) rows that start with the
+    // same game still sit under its grey heading, like the top level, but
+    // nothing opens further: what's left is on the row, joined by a dot.
     var list = function (items, d) {
-      // Two levels at most: inside a branch, each way is one row with its
-      // conditions joined by a dot.
-      if (d >= 1) return items.slice().sort(function (a, b) { return rank(a.w) - rank(b.w) || a.i - b.i; }).map(function (o) { return one(o, d); }).join('');
       return bundle(items, function (o) { return o.w.conds[d] ? String(o.w.conds[d].game) : null; },
         function (g) { return g.items.length === 1; }).map(function (g) {
         if (g.items.length === 1) return one(g.items[0], d);
         var outs = bundle(g.items, function (o) { return condKey(o.w.conds[d]); },
           function (og) { return og.items.length === 1 && og.items[0].w.conds.length === d + 1; });
         var first = g.items[0].w.conds[d];
-        // One way it goes for all of them: "Jim & Pam beat Jack & Rose", then the rest.
-        if (outs.length === 1) return branch(first, g.items, d, condText(first).replace(/^<span class="hub-road-cond">|<\/span>$/g, ''));
+        if (outs.length === 1) {
+          // One way it goes for all of them: "Jim & Pam beat Jack & Rose", then the rest.
+          if (d >= 1) return g.items.slice().sort(byRankI).map(function (o) { return one(o, d); }).join('');
+          return branch(first, g.items, d, condText(first).replace(/^<span class="hub-road-cond">|<\/span>$/g, ''));
+        }
         var gm = road.games[first.game];
         return head(name(gm.teamA) + ' vs ' + name(gm.teamB)) + nest(outs.map(function (og) {
           var c = og.items[0].w.conds[d];
-          if (og.items.length === 1 && og.items[0].w.conds.length === d + 1) {
-            // The last condition: its result on the same line.
-            var o = og.items[0];
-            var w = Object.assign({}, o.w, { conds: [c] });
-            return one({ w: w, i: o.i }, 0).replace(condText(c).slice(0, -7), '<span class="hub-road-cond">' + wins(c));
+          // The last condition, or no deeper level: the result on the same line.
+          if (d >= 1 || (og.items.length === 1 && og.items[0].w.conds.length === d + 1)) {
+            return og.items.slice().sort(byRankI).map(function (o) { return outcomeRow(o, d); }).join('');
           }
           return branch(c, og.items, d, wins(c));
         }).join(''));
