@@ -108,6 +108,18 @@ const rpcs = {
     setScore(m, b.p_score_a, b.p_score_b, b.p_entered_by, 'player');
     return { ok: true, match: m };
   },
+  enter_score: (b) => {
+    const m = db.matches.find((x) => x.id === b.p_match_id);
+    if (!m) return { ok: false, error: 'match_not_found', message: 'That game was not found.' };
+    if (m.bracket_game === 'W-F' && db.players.some((p) => p.tournament_id === m.tournament_id && p.captain_pick)) {
+      return { ok: false, error: 'draft_started', message: 'The 4s draft has started. Ask the host to change this score.' };
+    }
+    const is = (x, y) => m.score_a === x && m.score_b === y;
+    if (!is(b.p_seen_a, b.p_seen_b) && !is(b.p_score_a, b.p_score_b)) {
+      return { ok: false, error: 'score_changed', message: 'The score of this game has changed since you last saw it.', match: m };
+    }
+    return rpcs.submit_score(b);
+  },
   finalize_pools: (b) => {
     const t = db.tournaments.find((x) => x.id === b.p_tournament_id);
     const stage = t.format === 'swiss' ? 'swiss' : 'pool';
