@@ -111,6 +111,7 @@ const rpcs = {
   enter_score: (b) => {
     const m = db.matches.find((x) => x.id === b.p_match_id);
     if (!m) return { ok: false, error: 'match_not_found', message: 'That game was not found.' };
+    if (db.tournaments.find((t) => t.id === m.tournament_id).status === 'complete') return { ok: false, error: 'entry_closed', message: 'Score entry is closed for this tournament.' };
     if (m.bracket_game === 'W-F' && db.players.some((p) => p.tournament_id === m.tournament_id && p.captain_pick)) {
       return { ok: false, error: 'draft_started', message: 'The 4s draft has started. Ask the host to change this score.' };
     }

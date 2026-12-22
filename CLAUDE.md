@@ -93,6 +93,8 @@ secrets, personal details or real event codes in it.
   the game changed since the player saw it (a phone with no signal sends
   late), then calls `submit_score`. Players can't call `submit_score`
   directly: don't grant it back.
+- Status Complete closes score entry for players (in `enter_score` and on the
+  hub), like Score entry set to Final. The host can still fix scores.
 - Pools: 4 pools of 5, 10 games each. Standings group teams by record;
   the rules settle ties, and the host settles any left.
 - Swiss: 16 teams; 3 wins goes to the winners bracket, 3 losses to the

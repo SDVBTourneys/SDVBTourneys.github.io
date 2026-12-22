@@ -484,7 +484,8 @@
 
   function entryBlock(gv) {
     var t = state.tournament;
-    if (t.locked) return 'Score entry is closed.';
+    // Complete closes score entry for players, like Final (enter_score checks it too).
+    if (t.locked || t.status === 'complete') return 'Score entry is closed.';
     if (!t.entry_open) return 'Score entry is closed. Tell the host your score.';
     if (gv.row.stage === 'pool') return t.pools_finalized ? 'Pool play is finalized.' : null;
     if (gv.row.stage === 'swiss') {
@@ -1344,6 +1345,26 @@
     return out;
   }
 
+  // Nothing left to play: the host closed the tournament out, or every final
+  // has a winner. In Draw & Captains the 4s final is the last game.
+  function tournamentOver() {
+    var t = state.tournament;
+    if (t.locked || t.status === 'complete') return true;
+    var finals = isCaptains() ? [['fours', 'C-F']] : [['winners', 'W-F'], ['losers', 'L-F']];
+    return finals.every(function (f) {
+      return (D.bracketGames[f[0]] || []).some(function (g) { return g.id === f[1] && g.winner; });
+    });
+  }
+
+  // Home's prompt when you haven't said who you are. The site keeps showing a
+  // finished tournament for days, so the "over" wording doesn't say "today".
+  function pickHint(action) {
+    var over = tournamentOver();
+    return '<p class="hub-muted hub-pick-hint">' + (over ? 'Did you play?' : 'Playing today?') +
+      ' <button type="button" class="hub-link" data-act="tab" data-view="team">' + action + ' in My team</button> to see ' +
+      (over ? 'how you finished.' : 'your next game.') + '</p>';
+  }
+
   // The next unplayed game for a team: pool first, then bracket.
   function nextGameFor(teamId) {
     var i;
@@ -1522,7 +1543,7 @@
     if (isCaptains()) {
       if (!state.myPlayer) {
         return state.view === 'home' && state.players.length
-          ? '<p class="hub-muted hub-pick-hint">Playing today? <button type="button" class="hub-link" data-act="tab" data-view="team">Pick your name in My team</button> to see your next game.</p>'
+          ? pickHint('Pick your name')
           : '';
       }
       if (!state.myTeam) {
@@ -1533,7 +1554,7 @@
     if (!state.myTeam) {
       // No teams yet: nothing to choose, so no prompt.
       return state.view === 'home' && state.teams.length
-        ? '<p class="hub-muted hub-pick-hint">Playing today? <button type="button" class="hub-link" data-act="tab" data-view="team">Choose your team in My team</button> to see your next game.</p>'
+        ? pickHint('Choose your team')
         : '';
     }
     return nextGamePanel(state.myTeam);

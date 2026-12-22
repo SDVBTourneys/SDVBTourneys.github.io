@@ -95,6 +95,14 @@ test('Draw & Captains migration: bracket games match the JavaScript templates', 
   assert.deepEqual(fromSql4, js('fours'));
 });
 
+test('The latest enter_score refuses scores once a tournament is Complete', () => {
+  // create or replace copies the whole function, so a later copy could drop it.
+  const last = fs.readdirSync(dir).filter((f) => f.endsWith('.sql')).sort()
+    .map((f) => fs.readFileSync(path.join(dir, f), 'utf8'))
+    .filter((s) => /create or replace function public\.enter_score/.test(s)).pop();
+  assert.match(last, /status = 'complete'\s*\)\s*then\s*return public\._fail\('entry_closed'/);
+});
+
 test('Players save scores only through enter_score', () => {
   // Every later migration too: granting submit_score back would let a player
   // skip the checks in enter_score.
