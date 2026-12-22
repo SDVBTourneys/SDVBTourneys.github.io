@@ -68,7 +68,9 @@ secrets, personal details or real event codes in it.
   on the same place and wins). Swiss and the host page still show it.
 - Tiebreak notes: one for every tie, worded "for now" during pool play.
   Ties the rules can't split yet share one line saying they are listed by
-  point diff for now.
+  point diff for now. On a pool page the notes sit inside the one "Ties and
+  seeding" dropdown under the table (with the tie rules and seeding), and its
+  summary shows the tie count in muted text ("2 ties for now", "1 tie").
 
 ## Template quirks
 - `main.css` forces `color: #fff !important` on buttons. Overriding it
