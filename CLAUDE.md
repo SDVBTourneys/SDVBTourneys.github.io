@@ -19,16 +19,22 @@ secrets, personal details or real event codes in it.
   - Draw & Captains: partner draw, snake draft, 4s bracket.
 - `assets/js/tracker/tracker.js`: the hub UI. `admin.js`: the host page UI.
   `config.js`: the public Supabase URL and publishable key only.
+- The inline script at the top of `index.html`: on `#hub`, asks for the whole
+  tournament in one request before the rest of the page downloads. `loadAll`
+  in tracker.js uses the answer once, then polls as usual. If the hub needs a
+  new table or column, add it in both places. It repeats the URL and key from
+  `config.js`; `tests/first-load.test.js` checks they match.
 - `assets/css/hub-theme.css`: hub styling (index.html only).
   `tracker.css` is shared. `main.css` is the template's own CSS.
 - `supabase/migrations/`: the database schema and the database functions
   the pages call (rpcs). **They apply to the live database automatically
   when merged to main**, so treat a migration PR as a deploy.
-- `tests/`: `logic.test.js` (rules) and `migration.test.js` (keeps the SQL
-  bracket rows in step with logic.js). CI runs both on every PR.
+- `tests/`: `logic.test.js` (rules), `migration.test.js` (keeps the SQL
+  bracket rows in step with logic.js) and `first-load.test.js` (the hub's
+  first request). CI runs them on every PR.
 
 ## Commands
-- Tests: `node --test tests/logic.test.js tests/migration.test.js`.
+- Tests: `node --test tests/logic.test.js tests/migration.test.js tests/first-load.test.js`.
   No install step: they use Node's built-in runner.
 - Screenshots of the hub or host page at any tournament stage: the
   `hub-preview` skill (`.claude/skills/hub-preview/`). It uses a fake
@@ -78,6 +84,11 @@ secrets, personal details or real event codes in it.
 ## Template quirks
 - `main.css` forces `color: #fff !important` on buttons. Overriding it
   needs `!important` too.
+- main.js opens the article in the URL right away, not on window `load`, so
+  a slow image can't hide the hub. Article photos use `data-src` and load
+  when their article opens (`loading="lazy"` doesn't stop them).
+- The font stylesheet doesn't block the page, so text can be measured before
+  the site font arrives: re-measure on `document.fonts` `loadingdone`.
 - The hub article is CSS-transformed, which breaks `position: fixed`
   inside it. So the score modal and the phone tab bar are appended to
   `<body>`.

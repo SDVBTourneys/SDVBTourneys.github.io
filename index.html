@@ -22,9 +22,46 @@
 		<meta name="twitter:card" content="summary_large_image" />
 		<meta name="twitter:image" content="https://sdvbtourneys.github.io/images/share.jpg" />
 		<link rel="apple-touch-icon" href="apple-touch-icon.png" />
+		<script>
+			// Asks for the whole tournament at the top of the page, in one request, so
+			// the scores are on their way while the rest of the page still downloads.
+			// Only when the page opens on the hub (the QR code). tracker.js uses the
+			// answer for its first load, and asks the usual way if this one fails.
+			// It is written into the page, not a file, because fetching a file first
+			// costs about a second on weak signal. The URL and key are the ones in
+			// config.js (tests/first-load.test.js checks that they match).
+			(function () {
+			  'use strict';
+			  if (window.location.hash !== '#hub' || !window.fetch) return;
+			  var SUPABASE_URL = 'https://pnsadsigzhqmnjlcynrq.supabase.co';
+			  var PUBLISHABLE_KEY = 'sb_publishable_LP9a68HU6c6cQpZCvPkK1w_GkExbk4u';
+
+			  // "!..._tournament_id_fkey" names the link to follow. Teams need it: they
+			  // are also linked to the tournament through manual_order, and the
+			  // database refuses to guess.
+			  var url = SUPABASE_URL + '/rest/v1/tournaments?is_current=eq.true&limit=1&select=*' +
+			    ',matches!matches_tournament_id_fkey(*)' +
+			    ',manual_order!manual_order_tournament_id_fkey(scope,team_id,order_no)' +
+			    ',teams!teams_tournament_id_fkey(id,name,players,pool,slot,fours)' +
+			    ',players!players_tournament_id_fkey(id,name,team_id,four_team_id,captain_pick,draft_pick)' +
+			    '&players.order=name.asc';
+			  var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+			  var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 10000) : null;
+
+			  // Resolves with the rows, or null when it failed for any reason.
+			  window.SDVB_FIRST_LOAD = fetch(url, {
+			    headers: { apikey: PUBLISHABLE_KEY },
+			    signal: ctrl ? ctrl.signal : undefined
+			  }).then(function (res) { return res.ok ? res.json() : null; })
+			    .then(function (rows) { clearTimeout(timer); return rows; },
+			      function () { clearTimeout(timer); return null; });
+			})();
+		</script>
 		<link rel="preconnect" href="https://fonts.googleapis.com" />
 		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-		<link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Source+Sans+Pro:300italic,600italic,300,400,600&amp;display=swap" />
+		<!-- media="print" until it arrives, so a slow font server never holds up the page. -->
+		<link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Source+Sans+Pro:300italic,600italic,300,400,600&amp;display=swap" media="print" onload="this.media='all'" />
+		<noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Source+Sans+Pro:300italic,600italic,300,400,600&amp;display=swap" /></noscript>
 		<link rel="stylesheet" href="assets/css/fontawesome-all.min.css" />
 		<link rel="stylesheet" href="assets/css/main.css" />
 		<link rel="stylesheet" href="assets/css/tracker.css" />
@@ -65,14 +102,14 @@
 						<!-- Intro -->
 							<article id="intro">
 								<h2 class="major">Intro</h2>
-								<span class="image main"><img src="images/sunset-vball.jpg" alt="" /></span>
+								<span class="image main"><img data-src="images/sunset-vball.jpg" width="779" height="203" alt="" /></span>
 								<p><a target="_blank" rel="noopener noreferrer" href="https://www.youtube.com/watch?v=dQw4w9WgXcQ"> Check out this awesome video intro I made!</a></p>
 							</article>
 
 						<!-- Work -->
 							<article id="tournaments">
 								<h2 class="major">Tournaments</h2>
-								<span class="image main"><img src="images/Wilson-OPTX-AVP-balls.jpg" alt="" /></span>
+								<span class="image main"><img data-src="images/Wilson-OPTX-AVP-balls.jpg" width="1198" height="416" alt="" /></span>
 								<section id="upcoming-tournaments">
 						            <h2>Upcoming Tournaments</h2>
 						            <div class="tournament-upcoming">
@@ -142,7 +179,7 @@
 						<!-- About -->
 							<article id="dayOf">
 								<h2 class="major">Day Of</h2>
-								<span class="image main"><img src="images/avp.jpg" alt="" /></span>
+								<span class="image main"><img data-src="images/avp.jpg" width="1198" height="424" alt="" /></span>
 								<a target="_blank" rel="noopener noreferrer" href="https://docs.google.com/spreadsheets/d/1u3ZZT5mZwhRcfbsgiNTlMxXIs68UKY1VPg0uhsOj4SM/edit?usp=sharing">Score sheet</a>
 							</article>
 

@@ -700,6 +700,7 @@ input, select, textarea {
 
 			.image.main img {
 				width: 100%;
+				height: auto;
 			}
 
 		@media screen and (max-width: 736px) {
@@ -1163,6 +1164,15 @@ input, select, textarea {
 			z-index: 1;
 		}
 
+		/* Phones get the same photo at a third of the size. */
+		@media screen and (max-width: 736px) {
+
+			#bg:after {
+				background-image: url("../../images/overlay-small.webp");
+			}
+
+		}
+
 		body.is-article-visible #bg:after {
 			-moz-transform: scale(1.0825);
 			-webkit-transform: scale(1.0825);
@@ -1532,6 +1542,9 @@ input, select, textarea {
 	}
 
 		#main article {
+			/* A link to #hub (or any article) opens at the very top of the page,
+			   not scrolled down to the article's edge. */
+			scroll-margin-top: 100vh;
 			-moz-transform: translateY(0.25rem);
 			-webkit-transform: translateY(0.25rem);
 			-ms-transform: translateY(0.25rem);

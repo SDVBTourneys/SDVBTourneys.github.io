@@ -70,6 +70,17 @@
 			locked = false;
 
 		// Methods.
+			// The articles' photos (img data-src) load when their article opens,
+			// so they never hold up another one.
+				var loadPhotos = function($in) {
+
+					$in.find('img[data-src]').each(function() {
+						this.src = this.getAttribute('data-src');
+						this.removeAttribute('data-src');
+					});
+
+				};
+
 			$main._show = function(id, initial) {
 
 				var $article = $main_articles.filter('#' + id);
@@ -77,6 +88,9 @@
 				// No such article? Bail.
 					if ($article.length == 0)
 						return;
+
+				// Load its photos.
+					loadPhotos($article);
 
 				// Handle lock.
 
@@ -392,10 +406,16 @@
 				$main_articles.hide();
 
 			// Initial article.
+			// Shown right away: waiting for the window's load event would hide it
+			// until every image on the page has arrived.
 				if (location.hash != ''
 				&&	location.hash != '#')
+					$main._show(location.hash.substr(1), true);
+
+			// On the home page, get the photos once everything else is in.
+				else
 					$window.on('load', function() {
-						$main._show(location.hash.substr(1), true);
+						loadPhotos($main);
 					});
 
 })(jQuery);
