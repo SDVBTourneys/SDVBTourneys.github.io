@@ -1294,9 +1294,16 @@
       (D.bracketGames[k[0]] || []).forEach(function (g) {
         if (g.id === k[3] && g.winner) {
           var roster = k[0] === 'fours' ? fourRoster(g.winner) : '';
+          // Who they beat in the final, with the score: "def. Jim & Pam 21–16".
+          var aWon = g.winner === g.teamA;
+          var opp = aWon ? g.teamB : g.teamA;
+          var won = aWon ? g.scoreA : g.scoreB;
+          var lost = aWon ? g.scoreB : g.scoreA;
+          var def = opp ? 'def. ' + teamName(opp) + (won !== null && lost !== null ? ' ' + won + '\u2013' + lost : '') : '';
           out += '<div class="hub-champ ' + k[2] + '"><span class="hub-champ-label"><span class="fa fa-trophy" aria-hidden="true"></span>' +
             k[1] + '</span><span class="hub-champ-name">' + esc(teamName(g.winner)) +
-            (roster ? ' <span class="hub-champ-roster">' + esc(roster) + '</span>' : '') + '</span></div>';
+            (roster ? ' <span class="hub-champ-roster">' + esc(roster) + '</span>' : '') + '</span>' +
+            (def ? '<span class="hub-champ-def">' + esc(def) + '</span>' : '') + '</div>';
         }
       });
     });

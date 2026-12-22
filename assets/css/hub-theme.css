@@ -15,6 +15,9 @@
   --line: rgba(255, 255, 255, 0.14);
   --mute: rgba(255, 255, 255, 0.58);
   --hub-mine: var(--acc); --hub-w: #fff; --hub-l: #fff;
+  /* Trophy colors, for the champion lines only: gold for the winners
+     bracket (and both Draw & Captains titles), silver for the losers bracket. */
+  --gold: #f2cf5b; --silver: #c3c9d2;
   font-weight: 400;
 }
 /* The template doesn't give buttons the site font; without this they fall
@@ -350,8 +353,11 @@
 .hub-game.is-fresh, .hub-tree-card.is-fresh { animation-name: hub-fresh-sys; }
 @keyframes hub-fresh-sys { 0%, 30% { background-color: var(--sys-soft); } 100% { background-color: transparent; } }
 .hub-tree-card.is-pending { border-color: var(--sys); }
-.hub .hub-champ { border-left-color: var(--sys); }
-.hub-champ-label .fa { color: var(--sys); }
+.hub .hub-champ { border-left-color: var(--gold); }
+.hub-champ-label .fa { color: var(--gold); }
+.hub .hub-champ.is-l { border-left-color: var(--silver); }
+.hub-champ.is-l .hub-champ-label .fa { color: var(--silver); }
+.hub-champ-def { display: block; margin-top: 0.15em; color: var(--mute); }
 /* Focus you can see, for keyboards (taps don't show it) */
 .hub button:focus-visible, .hub .hub-tree-card.is-open:focus-visible {
   outline: 2px solid var(--sys); outline-offset: 2px;

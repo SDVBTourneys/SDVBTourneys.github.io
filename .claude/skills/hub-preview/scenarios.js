@@ -192,6 +192,14 @@ const SCENARIOS = {
       return { tournaments: [tournament({ status: 'playoffs', pools_finalized: true })], teams: p.teams, matches: p.matches.concat(bracketRows('pools', scored)) };
     }
   },
+  'complete': {
+    about: 'Every bracket game scored: both champions known.',
+    build: () => {
+      const p = pools({ A: ALL, B: ALL, C: ALL, D: ALL }, { B: B_TIE });
+      const all = bracketRows('pools', []).map((r) => r.bracket_game);
+      return { tournaments: [tournament({ status: 'playoffs', pools_finalized: true })], teams: p.teams, matches: p.matches.concat(bracketRows('pools', all)) };
+    }
+  },
   'swiss-mid': {
     about: 'Swiss, 16 teams: round 1 done, round 2 drawn with 4 of 8 games scored.',
     build: () => Object.assign({ tournaments: [tournament({ format: 'swiss', name: 'Preview Swiss' })] }, swiss({ round: 2, scored: 4 }))
