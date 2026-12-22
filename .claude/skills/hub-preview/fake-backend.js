@@ -221,6 +221,12 @@ async function handle(route) {
     let rows = db[table].filter((r) => matches(r, filters));
     if (table === 'tournaments' && url.includes('order=created_at.desc')) rows = rows.slice().reverse();
     if (/limit=1\b/.test(url)) rows = rows.slice(0, 1);
+    // The first request (top of index.html) nests the other tables in the tournament row.
+    const nested = [...(new URL(url).searchParams.get('select') || '').matchAll(/(\w+)!\w+\(([^)]*)\)/g)];
+    if (nested.length) {
+      rows = rows.map((t) => Object.assign({}, t, Object.fromEntries(nested.map(([, name, cols]) => [name,
+        db[name].filter((r) => r.tournament_id === t.id).map((r) => (cols === '*' ? r : Object.fromEntries(cols.split(',').map((c) => [c, r[c]]))))]))));
+    }
     return json(rows);
   }
   if (method === 'POST') {

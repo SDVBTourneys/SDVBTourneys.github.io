@@ -19,4 +19,4 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node --test tests/logic.test.js tests/migration.test.js
+      - run: node --test tests/logic.test.js tests/migration.test.js tests/first-load.test.js

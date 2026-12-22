@@ -163,11 +163,35 @@
   // downloaded only when something actually changed. (If the database does
   // not have data_version yet, every check downloads everything, as before.)
   function loadAll() {
+    // The first time, use the request the top of index.html already sent.
+    var first = window.SDVB_FIRST_LOAD;
+    window.SDVB_FIRST_LOAD = null;
+    if (!first) return loadUsual();
+    return first.then(function (rows) { return rows ? fromFirst(rows[0]) : loadUsual(); });
+  }
+
+  function manualFrom(rows) {
+    var manual = { pool: {}, cross: {} };
+    rows.forEach(function (x) { manual[x.scope][x.team_id] = x.order_no; });
+    return manual;
+  }
+
+  // That request gets the tournament row with everything else nested in it.
+  function fromFirst(row) {
+    if (!row) return { tournament: null, teams: [], players: [], matches: [], manual: manualFrom([]) };
+    var t = {};
+    Object.keys(row).forEach(function (k) {
+      if (['matches', 'manual_order', 'teams', 'players'].indexOf(k) < 0) t[k] = row[k];
+    });
+    return { tournament: t, matches: row.matches.map(pickCols), manual: manualFrom(row.manual_order), teams: row.teams, players: row.players, version: t.data_version };
+  }
+
+  function loadUsual() {
     return api('/rest/v1/tournaments?is_current=eq.true&select=*&limit=1')
       .then(function (rows) {
         var t = rows[0] || null;
         if (!t) {
-          return { tournament: null, teams: [], players: [], matches: [], manual: { pool: {}, cross: {} } };
+          return { tournament: null, teams: [], players: [], matches: [], manual: manualFrom([]) };
         }
         var versioned = t.data_version !== undefined && t.data_version !== null;
         var same = versioned && state.tournament && state.tournament.id === t.id &&
@@ -186,9 +210,7 @@
         // Players exist only in Draw & Captains tournaments.
         jobs.push(captains ? api('/rest/v1/players?' + q + '&select=id,name,team_id,four_team_id,captain_pick,draft_pick&order=name.asc') : []);
         return Promise.all(jobs).then(function (r) {
-          var manual = { pool: {}, cross: {} };
-          r[1].forEach(function (x) { manual[x.scope][x.team_id] = x.order_no; });
-          return { tournament: t, matches: r[0], manual: manual, teams: needTeams ? r[2] : state.teams, players: r[3] || [], version: versioned ? t.data_version : null };
+          return { tournament: t, matches: r[0], manual: manualFrom(r[1]), teams: needTeams ? r[2] : state.teams, players: r[3] || [], version: versioned ? t.data_version : null };
         });
       });
   }
@@ -2288,7 +2310,10 @@
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(function () { drawSwissLines(); fitNames(); }, 120);
   });
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { fitNames(); });
+  // The page never waits for the site font, so it can arrive at any time.
+  if (document.fonts && document.fonts.addEventListener) {
+    document.fonts.addEventListener('loadingdone', function () { drawSwissLines(); fitNames(); });
+  }
 
 
   // A word players won't know, with a small ? beside it. Tapping the ?
