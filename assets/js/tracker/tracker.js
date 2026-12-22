@@ -2209,6 +2209,29 @@
   });
 
 
+  // A word players won't know, with a small ? beside it. Tapping the ?
+  // opens a short definition just under it; tapping again, tapping
+  // elsewhere or Escape closes it. Kept for rare terms only (Buch.).
+  var termSeq = 0;
+  function termHelp(label, name, text) {
+    var id = 'hub-def-' + (++termSeq);
+    return '<span class="hub-term">' + label +
+      '<button type="button" class="hub-q" data-act="define" aria-expanded="false" aria-controls="' + id + '" aria-label="What is ' + esc(name) + '?">?</button>' +
+      '<span class="hub-def" id="' + id + '" role="note" hidden><b>' + esc(name) + '</b> ' + esc(text) + '</span></span>';
+  }
+  function buchTerm() {
+    return termHelp('Buch.', 'Buchholz Diff', 'adds up the wins minus losses of every team you have played, so a higher number means tougher opponents.');
+  }
+  function closeTerms(except) {
+    if (!root) return;
+    Array.prototype.forEach.call(root.querySelectorAll('.hub-q[aria-expanded="true"]'), function (q) {
+      if (q === except) return;
+      q.setAttribute('aria-expanded', 'false');
+      var d = document.getElementById(q.getAttribute('aria-controls'));
+      if (d) d.hidden = true;
+    });
+  }
+
   // Swiss standings (Home and the Swiss tab): one list split by record
   // ("3–0", "2–1", ...), best record first. Each row: rank, team, then
   // Buchholz Diff and point difference in grey, in columns titled in the
@@ -2233,9 +2256,9 @@
       return g.rows.some(function (r) { return r.buchholz !== g.rows[0].buchholz; });
     });
     var html = '<div class="hub-sg' + (buch ? '' : ' no-buch') + '">';
-    groups.forEach(function (g) {
+    groups.forEach(function (g, gi) {
       html += '<h4 class="hub-sg-head"><span>' + g.key + '</span><span class="hub-sg-cols">' +
-        (buch ? '<span class="hub-sg-c"><abbr title="Buchholz Diff: the wins minus losses of every team you have played, added up">Buch.</abbr></span>' : '') +
+        (buch ? '<span class="hub-sg-c">' + (gi === 0 ? buchTerm() : 'Buch.') + '</span>' : '') +
         '<span class="hub-sg-c is-diff">Diff</span></span></h4><ol class="hub-sg-list">';
       g.rows.forEach(function (r) {
         var me = state.myTeam && isMe(r.teamId);
@@ -2582,7 +2605,7 @@
           ? viewLink('swiss', '#' + row.rank, 'Place ' + row.rank + ': open the standings', '.hub-sg-team.is-me')
           : viewLink(team.pool, '#' + row.rank, 'Place ' + row.rank + ': open Pool ' + team.pool)) + '</dd></div>' +
           '<div><dt>Record</dt><dd>' + record(row) + '</dd></div>' +
-          (isSwiss() ? '<div><dt><abbr title="Buchholz Diff: the wins minus losses of every team you have played, added up">Buch.</abbr></dt><dd>' + signed(row.buchholz) + '</dd></div>' : '') +
+          (isSwiss() ? '<div><dt>' + buchTerm() + '</dt><dd>' + signed(row.buchholz) + '</dd></div>' : '') +
           '' : '') +
       '</dl>' +
       '<p class="hub-change-team">Not you? <button type="button" class="hub-link" data-act="picker-open">Change team</button></p></div>';
@@ -3234,6 +3257,17 @@
     if (state.open && phoneMq.matches) ev.stopPropagation();
   });
 
+  // An open definition closes on a tap anywhere else, or on Escape.
+  document.addEventListener('click', function (ev) {
+    if (!ev.target.closest || !ev.target.closest('.hub-q')) closeTerms();
+  }, true);
+  window.addEventListener('keyup', function (ev) {
+    if ((ev.key === 'Escape' || ev.keyCode === 27) && root && root.querySelector('.hub-q[aria-expanded="true"]')) {
+      ev.stopImmediatePropagation();
+      closeTerms();
+    }
+  }, true);
+
   // The pool list closes on a tap anywhere else, or on Escape.
   document.addEventListener('click', function (ev) {
     if (state.poolMenu && tabbar && !tabbar.contains(ev.target)) setPoolMenu(false);
@@ -3323,6 +3357,12 @@
       closeEntry();
     } else if (act === 'save') {
       saveEntry();
+    } else if (act === 'define') {
+      var open = btn.getAttribute('aria-expanded') !== 'true';
+      closeTerms(btn);
+      btn.setAttribute('aria-expanded', String(open));
+      var def = document.getElementById(btn.getAttribute('aria-controls'));
+      if (def) def.hidden = !open;
     } else if (act === 'road-toggle') {
       var rk = btn.closest('[data-road]').getAttribute('data-road');
       state.roadOpen[rk] = !state.roadOpen[rk];
