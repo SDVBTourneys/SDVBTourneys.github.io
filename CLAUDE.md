@@ -107,6 +107,13 @@ secrets, personal details or real event codes in it.
   the game changed since the player saw it (a phone with no signal sends
   late), then calls `submit_score`. Players can't call `submit_score`
   directly: don't grant it back.
+- A score that can't be sent stays on the phone (`sdvb_queue`) and is retried
+  every 10s: no signal, the database failing, or a refusal that can pass
+  (`canPass` in tracker.js). Only a final refusal drops it, with a notice
+  naming the game.
+- Host page: only the server refusing the sign-in signs the host out, never a
+  lost connection. `act()` runs one change at a time and, when the answer is
+  lost, reloads to see whether it was saved. Failed forms keep what was typed.
 - Status Complete closes score entry for players (in `enter_score` and on the
   hub), like Score entry set to Final. The host can still fix scores.
 - Pools: 4 pools of 5, 10 games each. Standings group teams by record;

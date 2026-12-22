@@ -132,6 +132,10 @@
 
   // ---------------------------------------------------------------- network
 
+  // Resolves with the answer. The 10s limit covers the whole answer, not just
+  // its start: a reply that stops half way would otherwise never finish, and
+  // the hub would stop checking for scores. err.status is set when the server
+  // answered with an error; err.network when no usable answer came back.
   function api(path, opts) {
     opts = opts || {};
     var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -142,16 +146,18 @@
       body: opts.body ? JSON.stringify(opts.body) : undefined,
       signal: ctrl ? ctrl.signal : undefined
     }).then(function (res) {
-      clearTimeout(timer);
       if (!res.ok) {
         var err = new Error('HTTP ' + res.status);
         err.status = res.status;
         throw err;
       }
       return res.json();
+    }).then(function (data) {
+      clearTimeout(timer);
+      return data;
     }, function (err) {
       clearTimeout(timer);
-      err.network = true;
+      if (!err.status) err.network = true;
       throw err;
     });
   }
@@ -288,6 +294,26 @@
     announce(text);
   }
 
+  // Why a score is still waiting on this phone. One notice at a time, since
+  // the reason can change while it waits.
+  var WAITING_WHY = {
+    network: 'no signal. The score is kept on this phone and sends by itself when you are back online.',
+    server: 'the scores database isn\'t answering. The score is kept on this phone and sends by itself once it does.',
+    too_many_attempts: 'too many wrong event codes were tried on this connection. The score is kept on this phone and sends by itself in a few minutes.',
+    entry_closed: 'the host has closed score entry for now. The score is kept on this phone and sends by itself if entry opens again.',
+    no_event_code: 'the host hasn\'t set an event code yet. The score is kept on this phone and sends by itself once there is one.'
+  };
+  var waitingWhy = null; // the reason last shown
+  function waitingNotice(why) {
+    dropWaitingNotice();
+    waitingWhy = why;
+    notice('Not sent yet: ' + WAITING_WHY[why] + ' Until then, only this phone counts it.', false, 'queued');
+  }
+  function dropWaitingNotice() {
+    waitingWhy = null;
+    state.notices = state.notices.filter(function (n) { return n.kind !== 'queued'; });
+  }
+
   // ------------------------------------------------- saved line + live region
   //
   // After a score is saved (or a waiting one is sent), a short line rises
@@ -378,8 +404,10 @@
   /**
    * Send one score. item.seen is the score the player saw before entering
    * theirs ([null, null] for none): the server refuses the new one if the
-   * game's score has changed since. Resolves to 'ok', 'rejected' (server said no), or
-   * 'network' (no signal; caller decides whether to queue).
+   * game's score has changed since. Resolves to 'ok', 'rejected' (the server
+   * said no), 'network' (no answer) or 'server' (the server or database is
+   * failing). The last two say nothing about the score itself, so the caller
+   * keeps it on the phone and tries again.
    */
   function sendScore(item, interactive) {
     var seen = item.seen || [null, null];
@@ -410,16 +438,34 @@
       if (r && r.error === 'bad_code') lsDel(KEYS.code);
       return { status: 'rejected', message: msg, code: r && r.error };
     }, function (err) {
-      return { status: err.network ? 'network' : 'server', message: 'Server error. Please try again.' };
+      return { status: err.network ? 'network' : 'server' };
     });
+  }
+
+  // "Jim & Pam vs Jack & Rose", or '' if the game isn't known.
+  function gameTeams(matchId) {
+    var gv = D && D.matchById[matchId] && gameView(D.matchById[matchId]);
+    return gv && gv.teamA && gv.teamB ? teamName(gv.teamA) + ' vs ' + teamName(gv.teamB) : '';
   }
 
   // "The score of Jim & Pam vs Jack & Rose is now 18-21."
   function changedText(row) {
-    var gv = D && D.matchById[row.id] && gameView(D.matchById[row.id]);
-    var game = gv && gv.teamA && gv.teamB ? teamName(gv.teamA) + ' vs ' + teamName(gv.teamB) : 'this game';
+    var game = gameTeams(row.id) || 'this game';
     return row.score_a === null ? 'The score of ' + game + ' has been cleared.'
       : 'The score of ' + game + ' is now ' + row.score_a + '\u2060\u2013\u2060' + row.score_b + '.'; // never splits at the end of a line
+  }
+
+  // A refusal that can pass, so a waiting score stays on the phone. Closed
+  // entry is the unclear one: the host may open it again, unless the
+  // tournament is over. Checks the latest settings; resolves to true to keep.
+  function canPass(res, matchId) {
+    if (res.code === 'too_many_attempts' || res.code === 'no_event_code') return Promise.resolve(true);
+    if (res.code !== 'entry_closed') return Promise.resolve(false);
+    return refresh().catch(function () { /* judge by what we have */ }).then(function () {
+      var t = state.tournament;
+      if (state.error || !t) return true;
+      return !t.locked && t.status !== 'complete' && state.matches.some(function (m) { return m.id === matchId; });
+    });
   }
 
   var flushing = null; // the send in progress, or null
@@ -438,20 +484,29 @@
           if (res.status === 'ok') {
             sent.push(it);
           } else if (res.status === 'rejected') {
-            removeFromQueue(it.matchId);
-            notice(res.code === 'score_changed'
-              ? 'Your waiting score ' + it.a + '\u2013' + it.b + ' was not sent, because someone changed the game after you entered it. ' + changedText(res.match) + ' If that\u2019s wrong, enter yours again or tell the host.'
-              : 'A score you entered was not saved: ' + res.message, true);
-          } else if (res.status !== 'ok') {
+            return canPass(res, it.matchId).then(function (keep) {
+              if (keep) {
+                stop = true; // the rest would be refused too
+                if (res.code !== waitingWhy) waitingNotice(res.code); // not again on every retry
+                return;
+              }
+              var game = gameTeams(it.matchId);
+              removeFromQueue(it.matchId);
+              notice(res.code === 'score_changed'
+                ? 'Your waiting score ' + it.a + '\u2013' + it.b + ' was not sent, because someone changed the game after you entered it. ' + changedText(res.match) + ' If that\u2019s wrong, enter yours again or tell the host.'
+                : 'Your waiting score ' + it.a + '\u2013' + it.b + (game ? ' for ' + game : '') + ' was not saved: ' + res.message, true);
+            });
+          } else {
             stop = true;
+            if (res.status !== waitingWhy) waitingNotice(res.status);
           }
         });
       });
     });
     flushing = chain.then(function () {
       flushing = null;
-      // Once nothing is waiting, the "No signal" notice is out of date.
-      if (sent.length && !state.queue.length) state.notices = state.notices.filter(function (n) { return n.kind !== 'queued'; });
+      // Once nothing is waiting, the "Not sent yet" notice is out of date.
+      if (!state.queue.length) dropWaitingNotice();
       if (!state.entry) render(); else updateChip();
       if (sent.length === 1) toast('Sent.', resultLine(sent[0].matchId, sent[0].a, sent[0].b) || 'Your waiting score is saved.', sent[0].matchId);
       else if (sent.length > 1) toast('Sent.', sent.length + ' waiting scores are saved.');
@@ -3077,17 +3132,19 @@
         renderModal();
         render();
         toast('Saved.', line, item.matchId);
-      } else if (res.status === 'network') {
-        // No signal: keep the score on this phone and keep trying.
+      } else if (res.status !== 'rejected') {
+        // No signal, or the database is down: keep the score on this phone
+        // and keep trying.
         removeFromQueue(item.matchId);
         state.queue.push(item);
         saveQueue();
-        notice('Not sent yet: no signal. The score is kept on this phone and sends by itself when you are back online. Until then, only this phone counts it.', false, 'queued');
+        waitingNotice(res.status);
         state.entry = null;
         renderModal();
         render();
         // The notice is at the top of the page; this shows where you are.
-        toast('Not sent yet: no signal.', 'Kept on this phone. It sends when you\'re back online.', null, true);
+        if (res.status === 'network') toast('Not sent yet: no signal.', 'Kept on this phone. It sends when you\'re back online.', null, true);
+        else toast('Not sent yet: the database isn\'t answering.', 'Kept on this phone. It keeps trying.', null, true);
       } else {
         e.busy = false;
         e.message = res.message;
@@ -3637,7 +3694,7 @@
       }, true);
       window.addEventListener('online', function () { if (state.open) { flushQueue(); refresh(); } });
       document.addEventListener('visibilitychange', function () {
-        if (state.open && document.visibilityState === 'visible') refresh();
+        if (state.open && document.visibilityState === 'visible') { updateChip(); refresh(); }
       });
     }
     loadQueue();
@@ -3659,7 +3716,9 @@
     clearInterval(pollTimer);
     clearInterval(retryTimer);
     pollTimer = setInterval(function () {
-      if (document.visibilityState !== 'hidden') refresh();
+      if (document.visibilityState === 'hidden') return;
+      updateChip(); // keeps "Updated 2 min ago" true while a check is slow
+      refresh();
     }, POLL_MS);
     retryTimer = setInterval(flushQueue, RETRY_MS);
   }
