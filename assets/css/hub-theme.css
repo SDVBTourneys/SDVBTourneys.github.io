@@ -809,8 +809,6 @@ html.hub-modal-open .hub-toast { visibility: hidden; }
 /* The Final under a phone's two-round bracket view. */
 /* The Final under the bracket on phones: one game card, lined up under the
    right-hand round so it reads as the next step. */
-.hub-tree-final { width: calc((100% - 1.2em) / 2); margin: 0.3em 0 0 auto; }
-@media (min-width: 737px) { .hub-tree-final { display: none; } }
 /* Desktop: team names fit on one line in the all-pools table. */
 @media (min-width: 737px) { .hub-ap-team .hub-ap-line { display: inline; } .hub-ap-team .hub-ap-line + .hub-ap-line::before { content: " "; } }
 

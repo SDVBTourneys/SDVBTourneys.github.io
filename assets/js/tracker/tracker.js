@@ -2552,26 +2552,7 @@
       html += '</div></div>';
     });
     html += '</div>';
-    if (start + 1 < cols.length - 1) html += finalLine(cols[cols.length - 1][0][0]);
     return html + '</section>';
-  }
-
-  // Phones show two rounds at a time; when the Final isn't one of them, its
-  // card sits under the bracket, below the last round shown, drawn like any
-  // other game: dashed until its teams are known, then tappable to score.
-  function finalLine(tplGame) {
-    var g = null;
-    (D.bracketGames[kindOf(tplGame.id)] || []).forEach(function (x) { if (x.id === tplGame.id) g = x; });
-    if (!g) return '';
-    var card;
-    if (!g.teamA && !g.teamB && tplGame.a.winnerOf && tplGame.b.winnerOf) {
-      var court = playoffCourt(g.id);
-      card = futureCard('Final', 'Winners of ' + gameShort(tplGame.a.winnerOf) + ' and ' + gameShort(tplGame.b.winnerOf) +
-        (court ? ' · Court ' + court : ''));
-    } else {
-      card = treeCard(tplGame, 'Final');
-    }
-    return '<div class="hub-tree-final">' + card + '</div>';
   }
 
   function gameShort(id) {
