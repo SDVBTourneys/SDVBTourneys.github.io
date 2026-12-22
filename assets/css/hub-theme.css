@@ -60,7 +60,6 @@
 
 /* Panels lose their boxes; space and lines do the grouping */
 .hub .hub-panel { background: none; border: 0; border-radius: 0; padding: 0; margin: 0 0 2.6em; }
-.hub-grid { gap: 0 3em; }
 
 /* Your next game: one accent line down the side */
 .hub .hub-panel.hub-next { border-left: 1px solid var(--acc); box-shadow: none; padding: 0.15em 0 0.3em 1.1em; margin-bottom: 2.6em; }
@@ -69,7 +68,6 @@
 .hub-next-opp { font-size: 1.5em; font-weight: 600; line-height: 1.2; }
 /* "On court now" / "Next up, after #7": the site telling you where you are */
 .hub-next-when { margin-top: 0.3em; color: var(--sys); font-weight: 600; }
-.hub-legend.hub-rule { margin-top: 0.35em; }
 .hub-next button.hub-btn-score { border-color: var(--acc); color: var(--acc) !important; }
 .hub-next button.hub-btn-score:hover { background: var(--acc-soft); }
 
@@ -94,7 +92,6 @@
   font-size: 0.66em; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; color: var(--mute);
 }
 .hub .hub-tag.is-warn { background: none; color: var(--acc); }
-.hub .hub-tag.is-ok { background: none; }
 .hub .hub-tag.is-mine { display: none; }
 
 /* Now / next on a court */
@@ -947,8 +944,6 @@ button.hub-road-row.is-team .hub-road-res::after { content: '\203A'; display: in
 .hub-road-points { padding: 0.1em 0 0.6em; }
 .hub .hub-road-rule { margin: 0; padding: 0.3em 0; line-height: 1.35; }
 .hub .hub-road-rule b { font-weight: 600; }
-.hub .hub-road-rule.is-ex { padding-top: 0; font-size: 14px; color: var(--mute); }
-.hub .hub-road-rule.is-ex .hub-tie-name:not(.is-me) { color: inherit; }
 .hub .hub-road-rule.is-tie { padding-bottom: 0.1em; }
 /* The tied teams and their point difference so far: plain rows, numbers lined up right. */
 .hub-road-tie { max-width: 18em; padding: 0.1em 0 0.2em; }

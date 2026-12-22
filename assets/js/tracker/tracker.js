@@ -168,7 +168,7 @@
         var same = versioned && state.tournament && state.tournament.id === t.id &&
           state.dataVersion === t.data_version && !state.error;
         if (same) {
-          return { tournament: t, matches: state.matches, manual: state.manual, teams: state.teams, players: state.players };
+          return { tournament: t, matches: state.matches, manual: state.manual, teams: state.teams, players: state.players, version: state.dataVersion };
         }
         var q = 'tournament_id=eq.' + t.id;
         var needTeams = versioned || !state.teams.length || state.polls % 12 === 0;
@@ -183,16 +183,25 @@
         return Promise.all(jobs).then(function (r) {
           var manual = { pool: {}, cross: {} };
           r[1].forEach(function (x) { manual[x.scope][x.team_id] = x.order_no; });
-          state.dataVersion = versioned ? t.data_version : null;
-          return { tournament: t, matches: r[0], manual: manual, teams: needTeams ? r[2] : state.teams, players: r[3] || [] };
+          return { tournament: t, matches: r[0], manual: manual, teams: needTeams ? r[2] : state.teams, players: r[3] || [], version: versioned ? t.data_version : null };
         });
       });
   }
 
   var PULSE_MS = 4000; // two 2s pulses
+  // One check at a time: on a slow connection a check can take longer than
+  // the 8s between polls, and an older answer arriving last would put old
+  // scores back on the screen. A score saved from this phone while a check
+  // is on its way also makes that check's answer out of date: it is
+  // dropped, and the next check brings the new data.
+  var inFlight = null;
+  var saves = 0;
   function refresh() {
+    if (inFlight) return inFlight;
     state.polls++;
-    return loadAll().then(function (data) {
+    var savesAtStart = saves;
+    inFlight = loadAll().then(function (data) {
+      if (saves !== savesAtStart) return;
       state.error = null;
       state.loading = false;
       state.updatedAt = new Date();
@@ -207,6 +216,7 @@
       state.players = data.players || [];
       state.matches = data.matches;
       state.manual = data.manual;
+      state.dataVersion = data.version === undefined ? null : data.version;
       if (state.myTeam && !isCaptainsT() && !state.teams.some(function (t) { return t.id === state.myTeam; })) {
         state.myTeam = null;
       }
@@ -217,7 +227,8 @@
       state.loading = false;
       state.error = 'Cannot reach the server.';
       afterData(true);
-    });
+    }).then(function () { inFlight = null; }, function (err) { inFlight = null; throw err; });
+    return inFlight;
   }
 
   function afterData(changed) {
@@ -323,6 +334,7 @@
   }
 
   function mergeMatch(row) {
+    saves++;
     state.matches = state.matches.map(function (m) { return m.id === row.id ? pickCols(row) : m; });
     state.sig = '';
   }
@@ -538,12 +550,6 @@
     return html;
   }
 
-  // True when the rows are already in DIFF order (best first).
-  function byDiff(rows) {
-    for (var i = 1; i < rows.length; i++) if (rows[i].diff > rows[i - 1].diff) return false;
-    return true;
-  }
-
   function swissTieNotes() {
     var st = D.swiss.standings;
     if (!st.complete) return '';
@@ -646,14 +652,15 @@
       ' Other phones see ' + (n === 1 ? 'it' : 'them') + ' once ' + (n === 1 ? 'it sends' : 'they send') + '.</div>';
   }
 
-  // withHow: add the "How ties are broken" link (once per page).
   // Before the pool's first score the order is only the seeding, so it gets
   // no ranks and no bracket line.
   function poolStarted(p) {
     return (D.poolMatches[p] || []).some(hasScore);
   }
 
-  function standingsTable(p, withHow) {
+  // A pool page's table, with the "Ties and seeding" dropdown and Your road
+  // under it.
+  function standingsTable(p) {
     var st = D.standings[p];
     if (!st.rows.length) return '<p class="hub-muted">Teams for this pool have not been set up yet.</p>';
     var started = poolStarted(p);
@@ -669,10 +676,10 @@
       }
       html += '<tr class="' + cls + '"><td>' + (started ? r.rank : '\u2013') + '</td><td class="hub-team">' + markHtml(p, r.teamId) + esc(teamName(r.teamId)) + markSr(p, r.teamId) + '</td><td class="num">' + record(r) + '</td></tr>';
     });
-    html += '</tbody></table>' + marksKey([p]) + (withHow ? '' : poolTieNotes(p)) + pendingNote('pool', p);
+    html += '</tbody></table>' + marksKey([p]) + pendingNote('pool', p);
     // The tie and seeding notes explain the table, so they stay right under
     // it; what your team needs comes after them.
-    return html + (withHow ? howTies(p) + roadBlock(p) : '');
+    return html + howTies(p) + roadBlock(p);
   }
 
   // ------------------------------------------------------------ standings marks
@@ -753,15 +760,18 @@
 
   function roadFor(p, teamId) {
     var ms = D.poolMatches[p];
-    var key = p + '|' + teamId + '|' + ms.map(function (m) { return m.team_a + m.team_b + m.score_a + '-' + m.score_b; }).join();
-    if (roadCache[key]) return roadCache[key];
+    // One saved road per team, kept until its pool's scores change, so
+    // "Who needs what" (every team in the pool) is worked out once, not on
+    // every rebuild.
+    var key = ms.map(function (m) { return m.team_a + m.team_b + m.score_a + '-' + m.score_b; }).join();
+    var hit = roadCache[p + '|' + teamId];
+    if (hit && hit.key === key) return hit.road;
     var ids = D.byPool[p].map(function (t) { return t.id; });
     // gameNumber rides along so Your road's game headings can show it ("#8 · A vs B").
     var road = L.poolRoad(ids, ms.map(function (m) {
       return { teamA: m.team_a, teamB: m.team_b, scoreA: m.score_a, scoreB: m.score_b, gameNumber: m.game_number };
     }), teamId);
-    roadCache = {};
-    roadCache[key] = road;
+    roadCache[p + '|' + teamId] = { key: key, road: road };
     return road;
   }
 
@@ -1782,7 +1792,7 @@
     var html = '<h4 class="hub-other-label">' + head + '</h4><div class="hub-pool-lines">';
     POOLS.forEach(function (p) {
       var st = D.standings[p];
-      html += resultLine(p, 'Pool ' + p + (st.complete ? ' · final' : ''), st.rows.slice(0, 3));
+      html += topThreeLine(p, 'Pool ' + p + (st.complete ? ' · final' : ''), st.rows.slice(0, 3));
     });
     return html + '</div>';
   }
@@ -1810,13 +1820,13 @@
     }
     POOLS.forEach(function (p) {
       var st = D.standings[p];
-      html += resultLine(p, 'Pool ' + p + ' · final', st.rows.slice(0, 3));
+      html += topThreeLine(p, 'Pool ' + p + ' · final', st.rows.slice(0, 3));
     });
     return html + '</div>';
   }
 
   // One results line: a heading, the top three, and a link to the table.
-  function resultLine(view, head, rows) {
+  function topThreeLine(view, head, rows) {
     var top = rows.map(function (r) {
       var me = state.myTeam && isMe(r.teamId);
       return '<span class="hub-pool-line-team' + (r.rank === 1 ? ' is-first' : '') + (me ? ' is-me' : '') + '">' + r.rank + ' ' + esc(teamName(r.teamId)) + '</span>';
@@ -1938,7 +1948,7 @@
 
   function renderPool(p) {
     var ms = D.poolMatches[p];
-    var html = doublesNav() + poolHeading(p) + standingsTable(p, true);
+    var html = doublesNav() + poolHeading(p) + standingsTable(p);
     var st = D.standings[p];
     if (st.needsManual) {
       html += '<div class="hub-notice"><span>This pool has a tie the rules cannot break. The host will decide.</span></div>';
@@ -2281,7 +2291,7 @@
     if (state.tournament.pools_finalized && D.seeds && D.seeds.ready) {
       // Brackets are set: lead with the live games, Swiss on one line.
       return bracketHomeTop() + '<h4 class="hub-other-label">Swiss results</h4><div class="hub-pool-lines">' +
-        resultLine('swiss', 'Swiss rounds · final', sw.standings.rows.slice(0, 3)) + '</div>';
+        topThreeLine('swiss', 'Swiss rounds · final', sw.standings.rows.slice(0, 3)) + '</div>';
     }
     var html = champions() + nextGameCard();
     if (sw.currentRound && !state.tournament.pools_finalized) {
@@ -3442,7 +3452,7 @@
       root.addEventListener('keydown', onKeydown);
       // <details> toggles don't bubble; catch them on the way down.
       root.addEventListener('toggle', function (ev) {
-        if (ev.target.getAttribute && ev.target.getAttribute('data-how')) state[ev.target.getAttribute('data-how') === 'seeds' ? 'seedOpen' : 'howOpen'] = ev.target.open;
+        if (ev.target.getAttribute && ev.target.getAttribute('data-how')) state.howOpen = ev.target.open;
       }, true);
       window.addEventListener('online', function () { if (state.open) { flushQueue(); refresh(); } });
       document.addEventListener('visibilitychange', function () {

@@ -66,11 +66,7 @@
 .hub-panel { background: #242a2f; border: 1px solid #3d454b; border-radius: 8px; padding: 0.9em 1em; margin-bottom: 1em; }
 .hub-panel h3 { margin-bottom: 0.4em; }
 
-.hub-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1em; }
-@media (max-width: 736px) { .hub-grid { grid-template-columns: 1fr; } }
-
 .hub-select { width: 100%; height: 3em; }
-.hub-pick { margin-bottom: 1em; }
 
 /* Your next game */
 .hub-next { border-color: var(--hub-mine); box-shadow: inset 4px 0 0 var(--hub-mine); }
@@ -91,7 +87,6 @@
 .hub-legend { font-size: 0.85em; color: #c4cacf; }
 .hub-tag { display: inline-block; font-size: 0.75em; font-weight: 600; padding: 0.1em 0.5em; border-radius: 3px; background: #3d454b; margin-left: 0.4em; vertical-align: middle; }
 .hub-tag.is-warn { background: #7a5a10; }
-.hub-tag.is-ok { background: #25573a; }
 
 /* Games: compact cards in a grid (pool, bracket and team views) */
 .hub-games { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 0.8em 0.6em; margin-bottom: 1em; }
@@ -178,8 +173,6 @@ html.hub-modal-open, html.hub-modal-open body { overflow: hidden; }
 .hub-bracket.is-w .hub-bracket-title { background: var(--hub-w); }
 .hub-bracket.is-l { border-color: var(--hub-l); }
 .hub-bracket.is-l .hub-bracket-title { background: var(--hub-l); }
-.hub-round h4 { margin-top: 0.4em; }
-.hub-status { font-size: 0.8em; font-weight: 700; padding: 0.1em 0.6em; border-radius: 3px; background: #3d454b; }
 .hub-champ { font-size: 1.1em; font-weight: 700; padding: 0.7em 1em; border: 1px solid var(--hub-w); border-radius: 8px; margin-bottom: 0.8em; background: #1d3327; }
 .hub-champ .fa { margin-right: 0.3em; color: var(--hub-w); }
 .hub-champ.is-l { border-color: var(--hub-l); background: #3a3220; }
