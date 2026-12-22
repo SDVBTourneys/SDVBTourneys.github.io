@@ -156,6 +156,8 @@
 .hub-tree-mark.is-score { padding: 0; border-radius: 0; background: none; color: var(--sys); font-weight: 600; letter-spacing: 0.18em; }
 .hub-tree-team { color: var(--mute); }
 .hub-tree-team.is-win { color: #fff; font-weight: 600; }
+/* Still to play: white names. Grey is for the team that lost. */
+.hub-tree-card.is-unplayed .hub-tree-team { color: #fff; }
 /* Your team: orange name only, never an orange box or label. */
 .hub-tree-team.is-me .hub-name { color: var(--acc); }
 @media (max-width: 736px) {
@@ -187,7 +189,9 @@
    team's box even when it is the other team's. */
 .hub-modal .hub-entry-scores input:focus, .hub-modal .hub-code:focus { border-bottom-color: var(--sys); box-shadow: inset 0 -1px 0 var(--sys); }
 .hub-modal .hub-code { background: transparent; border: 0; border-bottom: 1px solid #fff; border-radius: 0; padding: 0; text-align: center; font-weight: 600; letter-spacing: 0.2em; }
-.hub-modal .hub-entry-rule { margin: 0.7em 0 0; text-align: center; font-size: 0.85em; line-height: 1.4; color: var(--mute); }
+/* 16px or iPhones zoom the page in when the box is tapped. */
+.hub-modal .hub-code { height: 48px; font-size: 16px; }
+.hub-modal .hub-entry-rule { margin: 0.7em 0 0; text-align: center; font-size: max(12px, 0.85em); line-height: 1.4; color: var(--mute); }
 .hub-modal .hub-entry-rule + .hub-code { margin-top: 1.1em; }
 /* One line held open so the winner line or an error doesn't push the buttons. */
 .hub-modal .hub-entry-msg { text-align: center; font-weight: 400; margin: 0.6em 0 1.2em; min-height: 1.45em; }
@@ -226,6 +230,7 @@
 .hub-ap-team { display: block; line-height: 1.2; color: #fff; overflow-wrap: anywhere; }
 .hub-ap-team.is-me, .hub-ap-team.is-me .hub-ap-amp { color: var(--acc); }
 .hub-ap-line { display: block; }
+.hub-ap.is-fitting .hub-ap-team { overflow-wrap: normal; }
 .hub-ap-amp { color: var(--mute); }
 .hub-ap-rec { display: block; margin-top: 0.25em; color: var(--mute); font-size: max(12px, 0.8em); white-space: nowrap; }
 
@@ -383,6 +388,7 @@
 .hub-champ-label .fa { color: var(--gold); }
 .hub .hub-champ.is-l { border-left-color: var(--silver); }
 .hub-champ.is-l .hub-champ-label .fa { color: var(--silver); }
+.hub-champ-name .is-me { color: var(--acc); }
 .hub-champ-def { display: block; margin-top: 0.15em; color: var(--mute); }
 /* Focus you can see, for keyboards (taps don't show it) */
 .hub button:focus-visible, .hub .hub-tree-card.is-open:focus-visible {
@@ -709,8 +715,8 @@ html.hub-modal-open .hub-toast { visibility: hidden; }
   line-height: 1.3; text-align: left; color: #fff !important;
 }
 .hub-tabbar button.hub-pool-menu-item:last-child { border-bottom: 0; }
-.hub-pool-menu-name { font-size: 0.8em; font-weight: 600; letter-spacing: 0.2em; text-transform: uppercase; }
-.hub-pool-menu-info { font-size: 0.85em; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--mute); }
+.hub-pool-menu-name { font-size: max(12px, 0.8em); font-weight: 600; letter-spacing: 0.2em; text-transform: uppercase; }
+.hub-pool-menu-info { font-size: max(12px, 0.85em); font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--mute); }
 /* The pool on screen is underlined in blue; your own pool's name is orange. */
 .hub-tabbar button.hub-pool-menu-item.is-active .hub-pool-menu-name {
   text-decoration: underline; text-decoration-color: var(--sys); text-decoration-thickness: 2px; text-underline-offset: 0.45em;
@@ -832,6 +838,7 @@ html.hub-modal-open .hub-toast { visibility: hidden; }
 
 /* Score pop-up: the saved score being replaced, in the app's voice. */
 .hub-modal .hub-entry-replace { margin: -0.4em 0 0.9em; color: var(--sys); font-size: 0.92em; }
+.hub-modal .hub-entry-wrong { display: block; color: var(--mute); }
 /* The Final under a phone's two-round bracket view. */
 /* The Final under the bracket on phones: one game card, lined up under the
    right-hand round so it reads as the next step. */
@@ -844,7 +851,7 @@ html.hub-modal-open .hub-toast { visibility: hidden; }
 .hub-dnav { display: flex; gap: 1.6em; margin: 0 0 1.4em; border-bottom: 1px solid var(--line); }
 .hub button.hub-dnav-item {
   min-height: 44px; height: auto; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none;
-  font-size: 0.78em; font-weight: 600; letter-spacing: 0.2em; text-transform: uppercase; color: var(--mute) !important;
+  font-size: max(12px, 0.78em); font-weight: 600; letter-spacing: 0.2em; text-transform: uppercase; color: var(--mute) !important;
 }
 .hub button.hub-dnav-item:hover { color: #fff !important; background: none; }
 .hub button.hub-dnav-item.is-active { color: #fff !important; box-shadow: inset 0 -2px 0 var(--sys); }
@@ -857,10 +864,10 @@ html.hub-modal-open .hub-toast { visibility: hidden; }
 .hub-board-hd { padding-bottom: 0.35em; border-bottom: 1px solid #fff; }
 .hub-board-cap { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hub-board-cap.is-me { color: var(--acc); }
-.hub-board-pick { display: block; font-size: 0.75em; color: var(--mute); }
+.hub-board-pick { display: block; font-size: max(12px, 0.75em); color: var(--mute); }
 .hub-board-c { min-height: 2.3em; padding: 0.45em 0 0.3em; border-bottom: 1px solid var(--line); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hub-board-c.is-next { border-bottom: 1px dashed var(--sys); color: var(--sys); }
-.hub-board-n { margin-right: 0.35em; font-size: 0.72em; color: var(--mute); font-variant-numeric: tabular-nums; }
+.hub-board-n { margin-right: 0.35em; font-size: max(12px, 0.72em); color: var(--mute); font-variant-numeric: tabular-nums; }
 .hub-board-c.is-next .hub-board-n { color: var(--sys); }
 .hub-dp.is-me { color: var(--acc); }
 
