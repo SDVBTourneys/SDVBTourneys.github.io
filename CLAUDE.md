@@ -57,7 +57,9 @@ secrets, personal details or real event codes in it.
   teams aren't known yet.
 - Orange `--acc` (#f2a65e) means "you / your team". Blue `--sys` (#6f9cff)
   is the app's own voice: links, the active tab, the live dot, notices and
-  warnings. Don't use either for decoration.
+  warnings. Don't use either for decoration. The one other color: the
+  champion lines use gold `--gold` (winners bracket, both Draw & Captains
+  titles) and silver `--silver` (losers bracket), on the trophy and rule only.
 - Your team is shown by an orange name only, not by highlighting the row.
 - Bold means the winner. Muted `--mute` text is for secondary details.
 - Tap targets are at least 44px tall.

@@ -35,6 +35,7 @@ means bad input; the message lists what is available.
 | `pools-mid` (default) | A: games 1–6 played, game 4 edited · B: none · C: 1–2 · D: 1, 3, 5 (out of order) |
 | `pools-done` | All 40 pool games scored, not finalized; pool B has a three-way tie broken by points among tied teams |
 | `playoffs` | Pools finalized; winners round 1 and losers quarterfinals scored |
+| `complete` | Every bracket game scored: both champions known |
 | `swiss-mid` | 16-team Swiss: round 1 done, round 2 drawn with 4 of 8 scored |
 | `swiss-done` | Swiss rounds finished (all teams at 3 wins or 3 losses), not finalized |
 | `swiss-playoffs` | Swiss finalized; both quarterfinal rounds scored |
