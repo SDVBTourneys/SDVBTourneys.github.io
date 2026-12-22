@@ -89,6 +89,10 @@ secrets, personal details or real event codes in it.
 - Score rules: a game ends at exactly 21, or in overtime at exactly a
   2-point lead (23-21, not 25-21). Forfeits are recorded as 21-0.
   `validateScore` in logic.js is the source of truth.
+- The hub saves scores with the rpc `enter_score`, which refuses a score if
+  the game changed since the player saw it (a phone with no signal sends
+  late), then calls `submit_score`. Players can't call `submit_score`
+  directly: don't grant it back.
 - Pools: 4 pools of 5, 10 games each. Standings group teams by record;
   the rules settle ties, and the host settles any left.
 - Swiss: 16 teams; 3 wins goes to the winners bracket, 3 losses to the

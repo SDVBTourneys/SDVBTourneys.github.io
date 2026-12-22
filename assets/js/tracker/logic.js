@@ -1231,19 +1231,45 @@
     rounds = rounds.filter(Boolean);
     var current = rounds.length ? rounds[rounds.length - 1] : null;
     var currentDone = !!current && current.games.every(function (m) { return m.score_a !== null && m.score_a !== undefined; });
+    // Both teams in a game always have the same record when it is drawn. If a
+    // result was corrected after that, a later round can hold a game that no
+    // longer fits, and the rounds may never end 8 and 8. staleRound: the first
+    // such round, or 0.
+    var staleRound = 0;
+    var rec = {};
+    ids.forEach(function (id) { rec[id] = { w: 0, l: 0 }; });
+    rounds.forEach(function (r) {
+      r.games.forEach(function (m) {
+        var a = rec[m.team_a], b = rec[m.team_b];
+        if (!staleRound && a && b && (a.w !== b.w || a.l !== b.l || a.w >= SWISS.wins || a.l >= SWISS.losses)) staleRound = r.round;
+      });
+      r.games.forEach(function (m) {
+        if (!hasScore({ scoreA: m.score_a, scoreB: m.score_b }) || !rec[m.team_a] || !rec[m.team_b]) return;
+        var aWon = m.score_a > m.score_b;
+        rec[aWon ? m.team_a : m.team_b].w++;
+        rec[aWon ? m.team_b : m.team_a].l++;
+      });
+    });
     var decided = standings.rows.length > 0 && standings.rows.every(function (r) { return r.status !== 'alive'; });
+    var played = function (a, b) { return !!met[a + '|' + b]; };
+    // The next round can be drawn once every game so far has a score, as long
+    // as every team still playing can be paired (not so after some corrections).
+    var ready = ids.length === SWISS.teams && (!current || (currentDone && !decided));
+    var alive = standings.rows.filter(function (r) { return r.status === 'alive'; }).length;
+    var pairable = !ready || !current || swissPairings(standings, played).length * 2 === alive;
     return {
+      staleRound: staleRound,
       standings: standings,
       games: games,
       rounds: rounds,
       currentRound: current ? current.round : 0,
       currentDone: currentDone,
       finished: currentDone && decided,
-      // The next round can be drawn once every game so far has a score.
-      canDraw: ids.length === SWISS.teams && (!current || (currentDone && !decided)),
+      canDraw: ready && pairable,
+      stuck: ready && !pairable,
       nextRound: current ? current.round + 1 : 1,
       nextNumber: games.reduce(function (n, m) { return Math.max(n, m.game_number); }, 0) + 1,
-      played: function (a, b) { return !!met[a + '|' + b]; }
+      played: played
     };
   }
 

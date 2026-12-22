@@ -94,3 +94,14 @@ test('Draw & Captains migration: bracket games match the JavaScript templates', 
   assert.equal(Object.keys(fromSql4).length, 3);
   assert.deepEqual(fromSql4, js('fours'));
 });
+
+test('Players save scores only through enter_score', () => {
+  // Every later migration too: granting submit_score back would let a player
+  // skip the checks in enter_score.
+  const all = fs.readdirSync(dir).filter((f) => f.endsWith('.sql')).sort();
+  const at = all.findIndex((f) => f.endsWith('enter_score.sql'));
+  assert.ok(at > 0);
+  const text = all.slice(at).map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n');
+  assert.match(text, /revoke execute on function public\.submit_score\(uuid, integer, integer, text, boolean, text\)\s+from anon, authenticated/);
+  assert.doesNotMatch(text, /grant execute on function public\.submit_score/);
+});

@@ -845,7 +845,8 @@
           [1, 2, 3, 4].map(function (c) { return '<option value="' + c + '"' + (m.court === c ? ' selected' : '') + '>Court ' + c + '</option>'; }).join('') +
           '</select></label></div>';
       }
-      if (S.editId === m.id && gi.ready) {
+      if (S.editId === m.id && S.effects && S.effects.id === m.id) html += effectsHtml();
+      else if (S.editId === m.id && gi.ready) {
         html += '<div class="hub-entry"><div class="hub-entry-scores">' +
           '<label>' + esc(gi.a) + '<input id="gm-a" type="text" inputmode="numeric" value="' + (scored ? m.score_a : '') + '"></label>' +
           '<label>' + esc(gi.b) + '<input id="gm-b" type="text" inputmode="numeric" value="' + (scored ? m.score_b : '') + '"></label></div>' +
@@ -875,7 +876,20 @@
       html += '<p>Round ' + r.round + ': ' + done + ' of ' + r.games.length + ' games scored.</p>';
     });
     if (t.pools_finalized) return html + '<p>The Swiss rounds are finalized and the brackets are live.</p></div>';
-    if (sw.finished) {
+    // A result was corrected after a later round was drawn from it.
+    var settled = sw.finished && D.seeds && (D.seeds.ready || D.seeds.blockers.some(function (b) { return b.type === 'swiss-tie'; }));
+    var stale = settled ? 0 : sw.staleRound;
+    if (stale) {
+      var from = stale === sw.currentRound ? 'round ' + stale : 'rounds ' + stale + ' to ' + sw.currentRound;
+      var lost = sw.games.filter(function (m) { return m.swiss_round >= stale && hasScore(m); }).length;
+      html += '<div class="hub-notice is-error"><span>Round ' + stale + ' was drawn before an earlier result was corrected, so some of its games no longer fit the standings. ' +
+        (sw.stuck || sw.finished ? 'The Swiss rounds can\u2019t finish like this: delete ' + from + ' and draw again.'
+          : 'Delete ' + from + ' and draw again. If you keep going, the Swiss rounds may not be able to finish.') + '</span></div>' +
+        confirmOr('swiss-redo', 'Delete ' + from, 'This deletes ' + from + (lost ? ' and ' + lost + ' score' + (lost === 1 ? '' : 's') + ' entered there' : '') + '.');
+    }
+    if (sw.stuck || (stale && sw.finished)) {
+      // Nothing to draw until the round above is deleted.
+    } else if (sw.finished) {
       html += '<p>Every team has 3 wins or 3 losses. Next: <strong>Ties &amp; finalize</strong> to create the brackets.</p>';
     } else if (sw.canDraw) {
       html += sw.currentRound
@@ -889,7 +903,7 @@
         ' left in round ' + sw.currentRound + ' ' + (left === 1 ? 'has' : 'have') + ' a score.</p>';
     }
     var last = sw.rounds[sw.rounds.length - 1];
-    if (last && !last.games.some(hasScore)) {
+    if (last && !stale && !last.games.some(hasScore)) {
       html += confirmOr('swiss-undo', 'Delete round ' + last.round, 'This deletes the round ' + last.round + ' games so the round can be drawn again.');
     }
     var cur = last ? last.games.filter(function (m) { return !hasScore(m); }) : [];
@@ -1246,6 +1260,49 @@
     }, 'Created ' + rows.length + ' pool games.');
   }
 
+  // What a changed score would do to games that come after it. Bracket teams
+  // are worked out from earlier results, so a later score stays on its game
+  // while the teams above it change. Returns the scored bracket games whose
+  // teams would change, as { title, score, was, now }, and for Swiss the next
+  // round if it was already drawn from this result.
+  function scoreEffects(m, a, b) {
+    var after = L.deriveTournament({
+      teams: S.teams, manual: S.manual, players: S.players,
+      matches: S.matches.map(function (x) { return x.id === m.id ? Object.assign({}, x, { score_a: a, score_b: b }) : x; }),
+      poolsFinalized: S.tournament.pools_finalized, format: S.tournament.format
+    });
+    var pair = function (d, x) {
+      var g = (d.bracketGames[x.stage] || []).filter(function (y) { return y.id === x.bracket_game; })[0];
+      return g && g.teamA && g.teamB ? [g.teamA, g.teamB] : null;
+    };
+    var names = function (p) { return p ? teamName(p[0]) + ' vs ' + teamName(p[1]) : 'teams not known'; };
+    var order = L.playoffSchedule(D.templates, {}, {}).byGame;
+    var moved = S.matches.filter(function (x) {
+      return x.bracket_game && x.id !== m.id && hasScore(x) && String(pair(D, x)) !== String(pair(after, x));
+    }).sort(function (x, y) { return order[x.bracket_game].order - order[y.bracket_game].order; }).map(function (x) {
+      return { title: gameTitle(x.bracket_game), score: x.score_a + '\u2013' + x.score_b, was: names(pair(D, x)), now: names(pair(after, x)) };
+    });
+    var flipped = hasScore(m) && (a === null || (m.score_a > m.score_b) !== (a > b));
+    var drawn = m.stage === 'swiss' && !S.tournament.pools_finalized && flipped && m.swiss_round < D.swiss.currentRound ? m.swiss_round + 1 : 0;
+    return { moved: moved, drawn: drawn };
+  }
+
+  function effectsHtml() {
+    var fx = S.effects;
+    var html = '<div class="hub-notice is-error adm-effects" role="alert"><div>';
+    if (fx.moved.length) {
+      html += '<p>This changes who played in ' + (fx.moved.length === 1 ? 'a game that already has a score' : fx.moved.length + ' games that already have scores') +
+        '. Each score stays on its game, so check ' + (fx.moved.length === 1 ? 'it' : 'them') + ' after you save.</p><ul>' +
+        fx.moved.map(function (x) { return '<li><b>' + esc(x.title) + ', ' + x.score + '</b><br>Now: ' + esc(x.was) + '<br>After: ' + esc(x.now) + '</li>'; }).join('') + '</ul>';
+    }
+    if (fx.drawn) {
+      html += '<p>Round ' + fx.drawn + ' was already drawn from the old result. After you save, go to Teams &amp; rounds to delete it and draw it again. ' +
+        'If you keep it, the Swiss rounds may not be able to finish.</p>';
+    }
+    return html + '</div><span><button type="button" class="hub-primary" data-act="effects-save">Save anyway</button> ' +
+      '<button type="button" data-act="effects-cancel">Go back</button></span></div>';
+  }
+
   function saveGame(id, clear) {
     var m = D.matchById[id];
     var a = null, b = null;
@@ -1254,10 +1311,21 @@
       var v = a === null || b === null ? { valid: false, reason: 'Enter both scores.' } : L.validateScore(a, b);
       if (!v.valid) { var msg = $('gm-msg'); if (msg) { msg.textContent = v.reason; msg.className = 'hub-entry-msg is-bad'; } return; }
     }
+    var note = val('gm-note').trim() || null;
+    var fx = scoreEffects(m, a, b);
+    if (fx.moved.length || fx.drawn) {
+      S.effects = { id: id, a: a, b: b, note: note, moved: fx.moved, drawn: fx.drawn };
+      render();
+      return;
+    }
+    sendGame(id, a, b, note);
+  }
+
+  function sendGame(id, a, b, note) {
+    S.effects = null;
     act(function () {
-      return rpc('admin_set_score', { p_match_id: id, p_score_a: a, p_score_b: b, p_forfeit: false, p_note: val('gm-note').trim() || null });
-    }, clear ? 'Score cleared.' : 'Score saved.').then(function () { S.editId = null; render(); });
-    void m;
+      return rpc('admin_set_score', { p_match_id: id, p_score_a: a, p_score_b: b, p_forfeit: false, p_note: note });
+    }, a === null ? 'Score cleared.' : 'Score saved.').then(function () { S.editId = null; render(); });
   }
 
   function saveTie(panel) {
@@ -1410,6 +1478,18 @@
         break;
       case 'swiss-draw': S.confirm = 'swiss-draw'; render(); break;
       case 'swiss-draw-yes': S.confirm = null; drawSwissRound(); break;
+      case 'swiss-redo': S.confirm = 'swiss-redo'; render(); break;
+      case 'swiss-redo-yes': {
+        var firstBad = D.swiss.staleRound;
+        var bad = D.swiss.rounds.map(function (r) { return r.round; }).filter(function (r) { return firstBad && r >= firstBad; }).reverse();
+        act(function () {
+          // Latest first, so a failure part-way never leaves a gap.
+          return bad.reduce(function (chain, r) {
+            return chain.then(function () { return request('/rest/v1/matches?tournament_id=eq.' + tid + '&stage=eq.swiss&swiss_round=eq.' + r, 'DELETE'); });
+          }, Promise.resolve());
+        }, bad.length === 1 ? 'Round ' + bad[0] + ' deleted. Draw it again below.' : 'Rounds ' + firstBad + ' to ' + bad[0] + ' deleted. Draw round ' + firstBad + ' again below.');
+        break;
+      }
       case 'swiss-undo': S.confirm = 'swiss-undo'; render(); break;
       case 'swiss-undo-yes': {
         var lastRound = D.swiss.currentRound;
@@ -1425,8 +1505,10 @@
         act(function () { return request('/rest/v1/matches?tournament_id=eq.' + tid + '&stage=eq.pool', 'DELETE'); }, 'Schedule deleted.');
         break;
 
-      case 'game-edit': S.editId = id; render(); break;
-      case 'game-cancel': S.editId = null; render(); break;
+      case 'game-edit': S.editId = id; S.effects = null; render(); break;
+      case 'game-cancel': S.editId = null; S.effects = null; render(); break;
+      case 'effects-save': sendGame(S.effects.id, S.effects.a, S.effects.b, S.effects.note); break;
+      case 'effects-cancel': S.effects = null; render(); break;
       case 'game-save': saveGame(id, false); break;
       case 'game-clear': saveGame(id, true); break;
       case 'qr-make': {

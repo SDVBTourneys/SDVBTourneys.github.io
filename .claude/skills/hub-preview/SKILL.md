@@ -110,7 +110,7 @@ await backend.install(page);            // before page.goto
 ## Keeping it accurate
 
 - The fake backend mirrors the database functions the pages call
-  (`submit_score`, `admin_set_score`, `finalize_pools`, `reopen_pools`,
+  (`enter_score`, `submit_score`, `admin_set_score`, `finalize_pools`, `reopen_pools`,
   `has_event_code`, `set_event_code`, `is_admin`, and for Draw & Captains
   `set_partners`, `start_draft`, `draft_pick`, `draft_undo`, `reset_draft`). When a migration in
   `supabase/migrations/` changes what one of them does, or adds one the

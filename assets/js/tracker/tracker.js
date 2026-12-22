@@ -3,7 +3,7 @@
  *
  * Lives inside the #hub article of index.html. Talks to Supabase with plain
  * fetch (no libraries): reads through the REST API and writes scores through the
- * submit_score function. Standings, tiebreakers and brackets come from
+ * enter_score function. Standings, tiebreakers and brackets come from
  * TrackerLogic (logic.js).
  *
  * Navigation inside the hub is JavaScript state, never the URL hash, because the
@@ -345,26 +345,35 @@
   }
 
   /**
-   * Send one score. Resolves to 'ok', 'rejected' (server said no), or
+   * Send one score. item.seen is the score the player saw before entering
+   * theirs ([null, null] for none): the server refuses the new one if the
+   * game's score has changed since. Resolves to 'ok', 'rejected' (server said no), or
    * 'network' (no signal; caller decides whether to queue).
    */
   function sendScore(item, interactive) {
-    return api('/rest/v1/rpc/submit_score', {
+    var seen = item.seen || [null, null];
+    return api('/rest/v1/rpc/enter_score', {
       method: 'POST',
       body: {
         p_match_id: item.matchId,
         p_score_a: item.a,
         p_score_b: item.b,
         p_event_code: item.code,
-        p_forfeit: false,
-        p_entered_by: null
+        p_seen_a: seen[0],
+        p_seen_b: seen[1]
       }
     }).then(function (r) {
       if (r && r.ok) {
         lsSet(KEYS.code, item.code);
         removeFromQueue(item.matchId);
         if (r.match) mergeMatch(r.match);
+        // Editing this score while it was being sent: it is what's saved now.
+        if (state.entry && state.entry.matchId === item.matchId) state.entry.seen = [item.a, item.b];
         return { status: 'ok' };
+      }
+      if (r && r.error === 'score_changed' && r.match) {
+        mergeMatch(r.match);
+        return { status: 'rejected', code: r.error, match: r.match, message: r.message };
       }
       var msg = (r && r.error === 'no_event_code') ? NO_CODE_MSG : ((r && r.message) || 'The score was not accepted.');
       if (r && r.error === 'bad_code') lsDel(KEYS.code);
@@ -374,10 +383,19 @@
     });
   }
 
-  var flushing = false;
+  // "The score of Jim & Pam vs Jack & Rose is now 18-21."
+  function changedText(row) {
+    var gv = D && D.matchById[row.id] && gameView(D.matchById[row.id]);
+    var game = gv && gv.teamA && gv.teamB ? teamName(gv.teamA) + ' vs ' + teamName(gv.teamB) : 'this game';
+    return row.score_a === null ? 'The score of ' + game + ' has been cleared.'
+      : 'The score of ' + game + ' is now ' + row.score_a + '\u2060\u2013\u2060' + row.score_b + '.'; // never splits at the end of a line
+  }
+
+  var flushing = null; // the send in progress, or null
   function flushQueue() {
-    if (flushing || !state.queue.length) return Promise.resolve();
-    flushing = true;
+    if (flushing) return flushing;
+    // A score being saved from the pop-up may replace a waiting one.
+    if (!state.queue.length || (state.entry && state.entry.busy)) return Promise.resolve();
     var items = state.queue.slice();
     var chain = Promise.resolve();
     var stop = false;
@@ -390,21 +408,24 @@
             sent.push(it);
           } else if (res.status === 'rejected') {
             removeFromQueue(it.matchId);
-            notice('A score you entered was not saved: ' + res.message, true);
+            notice(res.code === 'score_changed'
+              ? 'Your waiting score ' + it.a + '\u2013' + it.b + ' was not sent, because someone changed the game after you entered it. ' + changedText(res.match) + ' If that\u2019s wrong, enter yours again or tell the host.'
+              : 'A score you entered was not saved: ' + res.message, true);
           } else if (res.status !== 'ok') {
             stop = true;
           }
         });
       });
     });
-    return chain.then(function () {
-      flushing = false;
+    flushing = chain.then(function () {
+      flushing = null;
       // Once nothing is waiting, the "No signal" notice is out of date.
       if (sent.length && !state.queue.length) state.notices = state.notices.filter(function (n) { return n.kind !== 'queued'; });
       if (!state.entry) render(); else updateChip();
       if (sent.length === 1) toast('Sent.', resultLine(sent[0].matchId, sent[0].a, sent[0].b) || 'Your waiting score is saved.', sent[0].matchId);
       else if (sent.length > 1) toast('Sent.', sent.length + ' waiting scores are saved.');
     });
+    return flushing;
   }
 
   // ------------------------------------------------------------- derivation
@@ -471,6 +492,8 @@
       return gv.row.swiss_round < D.swiss.currentRound ? 'Round closed. Ask the host to change it.' : null;
     }
     if (gv.status === 'waiting') return 'Waiting on earlier games.';
+    // The captains and the 4s semifinals come from the doubles final.
+    if (gv.bracketId === 'W-F' && draftStarted()) return 'Locked: the 4s draft has started.';
     if (L.isGameLocked(D.brackets[gv.kind], D.bracketGames[gv.kind], gv.bracketId)) {
       return 'Locked: the next game has a score.';
     }
@@ -810,24 +833,30 @@
   }
 
   // Who has to win for the team to be in, when the rest is out of its hands:
-  // { w: team, by: margin range or null }, or null when it is more mixed.
+  // { w: team, l: its opponent, by: margin range or null }, or null when it is more mixed.
   function roadHelp(road, node) {
     var isIn = function (n) { return n.type === 'result' && n.result === 'in'; };
     var oneRange = function (n) {
       var ins = n.ranges.filter(function (r) { return r.result === 'in'; });
       return ins.length === 1 && ins[0].to >= L.WIN_SCORE ? ins[0] : null;
     };
+    // Name the opponent too: the team may have two games left, and often
+    // only one of them helps.
+    var help = function (winner, by) {
+      var g = road.games[node.game];
+      return { w: winner, l: winner === g.teamA ? g.teamB : g.teamA, by: by };
+    };
     if (node.type === 'split' && !roadOwn(road, road.games[node.game])) {
       var a = node.branches[0], b = node.branches[1];
-      if (isIn(a.node) && !isIn(b.node)) return { w: a.winner, by: null };
+      if (isIn(a.node) && !isIn(b.node)) return help(a.winner, null);
       var bOut = b.node.type === 'result' && b.node.result === 'out';
-      if (a.node.type === 'margin' && a.node.game === node.game && bOut && oneRange(a.node)) return { w: a.winner, by: oneRange(a.node) };
+      if (a.node.type === 'margin' && a.node.game === node.game && bOut && oneRange(a.node)) return help(a.winner, oneRange(a.node));
     }
-    if (node.type === 'margin' && !roadOwn(road, road.games[node.game]) && oneRange(node)) return { w: node.winner, by: oneRange(node) };
+    if (node.type === 'margin' && !roadOwn(road, road.games[node.game]) && oneRange(node)) return help(node.winner, oneRange(node));
     return null;
   }
   function helpText(road, h) {
-    return h.by ? youThey(road, 'you', 'they') + ' need ' + roadName(h.w) + ' to win ' + byText(h.by) : 'root for ' + roadName(h.w);
+    return h.by ? youThey(road, 'you', 'they') + ' need ' + roadName(h.w) + ' to beat ' + roadName(h.l) + ' ' + byText(h.by) : 'root for ' + roadName(h.w) + ' vs ' + roadName(h.l);
   }
 
   // The one-line answer. complete: the line says everything, so there is
@@ -883,7 +912,7 @@
     var own = road.games.filter(function (g) { return roadOwn(road, g); });
     if (!own.length) {
       var h = roadHelp(road, road.tree);
-      return h ? 'In if ' + roadName(h.w) + ' win' + (h.by ? ' by ' + h.by.from + '+' : '') : 'Needs help';
+      return h ? 'In if ' + roadName(h.w) + ' beat ' + roadName(h.l) + (h.by ? ' by ' + h.by.from + '+' : '') : 'Needs help';
     }
     var n = road.tree;
     while (n.type === 'split' && roadOwn(road, road.games[n.game])) n = n.branches[0].node;
@@ -1035,7 +1064,7 @@
       var isOpen = open === id;
       return '<button type="button" class="hub-road-row is-tap" data-act="road-points" data-id="' + esc(id) + '" aria-expanded="' + isOpen + '">' +
         '<span class="hub-road-label">' + label + '</span><span class="hub-road-res is-more">Points</span></button>' +
-        (isOpen ? pointsTable(road, w.node) : '');
+        (isOpen ? pointsTable(road, w.node, !!(sig || w.conds.length)) : '');
     };
     // Rows that start with the same game share one line for it ("Jim & Pam
     // vs Jack & Rose"), with each way it can go under it ("Jim & Pam wins")
@@ -1130,8 +1159,10 @@
   //     Shrek & Fiona   +4
   //     Jim & Pam        0
   //     Jack & Rose     −4
-  //   Beat Homer & Marge by 8 or more and you're in, whatever else happens.
-  function pointsTable(road, n) {
+  //   If the results above happen:
+  //   Beat Homer & Marge by 8 or more and you're in.
+  // above: whether results (picks or a row's conditions) are listed above it.
+  function pointsTable(road, n, above) {
     var rg = road.games[n.rows.game];
     var T = function (you, they) { return youThey(road, you, they); };
     var other = function (g, w) { return w === g.teamA ? g.teamB : g.teamA; };
@@ -1166,8 +1197,10 @@
       var b = bands[bands.length - 1];
       if (b && b.k === k) b.to = l.to; else bands.push({ k: k, from: l.from, to: l.to });
     });
+    // The results above are part of the answer, so say so.
+    if (above && bands.some(function (b) { return b.k !== 'open'; })) html += p('If the results above happen:');
     bands.filter(function (b) { return b.k === 'any'; }).forEach(function (b) {
-      html += p(rowFull(range(b.from, b.to)) + ' and ' + T('you\u2019re in', 'they\u2019re in') + ', whatever else happens.');
+      html += p(rowFull(range(b.from, b.to)) + ' and ' + T('you\u2019re in', 'they\u2019re in') + '.');
     });
     bands.filter(function (b) { return b.k === 'none'; }).forEach(function (b) {
       html += p(rowFull(range(b.from, b.to)) + ' and ' + T('you\u2019re out', 'they\u2019re out') + '.');
@@ -1609,7 +1642,7 @@
         ? 'Welcome! Pick your team to see your next game and spot your games at a glance. ' +
           '<button type="button" class="hub-link hub-picker-skip" data-act="picker-close">Just watching? Skip this</button>'
         : 'Tap your team below.') + '</p>';
-    if (isSwiss()) {
+    if (state.tournament && state.tournament.format === 'swiss') {
       html += '<div class="hub-picker-teams">';
       state.teams.slice().sort(function (a, b) { return a.name.localeCompare(b.name); }).forEach(function (t) {
         html += '<button type="button" class="hub-picker-team' + (isMe(t.id) ? ' is-current" aria-current="true' : '') +
@@ -2887,12 +2920,18 @@
     var stored = lsGet(KEYS.code);
     var a0 = gv.scoreA !== null ? String(gv.scoreA) : '';
     var b0 = gv.scoreB !== null ? String(gv.scoreB) : '';
+    // What the player is looking at: the saved score, or for one still
+    // waiting to send, the score it was meant to replace.
+    var waiting = state.queue.filter(function (it) { return it.matchId === matchId; })[0];
+    var saved = state.matches.filter(function (x) { return x.id === matchId; })[0] || {};
+    var seen = waiting ? waiting.seen || [null, null] : [saved.score_a, saved.score_b];
     state.entry = {
       matchId: matchId,
       a: a0,
       b: b0,
       a0: a0,
       b0: b0,
+      seen: seen,
       code: stored || '',
       needCode: !stored,
       nameA: teamName(gv.teamA),
@@ -2929,7 +2968,11 @@
     e.busy = true;
     e.message = '';
     updateEntryUI();
-    sendScore(item, true).then(function (res) {
+    // Let a send in progress finish first: it may be this game's waiting score.
+    (flushing || Promise.resolve()).then(function () {
+      item.seen = e.seen;
+      return sendScore(item, true);
+    }).then(function (res) {
       if (res.status === 'ok') {
         var line = (v.a > v.b ? e.nameA : e.nameB) + ' win ' + Math.max(v.a, v.b) + '\u2013' + Math.min(v.a, v.b);
         state.entry = null;
@@ -2949,6 +2992,13 @@
       } else {
         e.busy = false;
         e.message = res.message;
+        if (res.code === 'score_changed') {
+          // Now they've seen it, so saving again is a choice, not an accident.
+          e.seen = [res.match.score_a, res.match.score_b];
+          removeFromQueue(item.matchId);
+          D = derive(); // the pop-up names the score being replaced
+          e.message = changedText(res.match) + ' Save again to replace it with yours.';
+        }
         if (res.code === 'bad_code') { e.needCode = true; e.message = res.message + ' ' + CODE_HINT; }
         // Re-render so the event code box appears after a wrong code, with
         // what was typed still in it and selected, ready to fix.

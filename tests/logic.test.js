@@ -734,6 +734,33 @@ test('Swiss: every run ends in 5 rounds or fewer with exactly 8 and 8', () => {
   }
 });
 
+test('Swiss: a round drawn before a correction is reported, and deleting it lets the rounds finish', () => {
+  const teams = Array.from({ length: 16 }, (_, i) => ({ id: 'T' + (i + 1), name: 'Team ' + (i + 1) }));
+  let stuck = 0;
+  for (let seed = 1; seed <= 100; seed++) {
+    const { sw, matches } = playSwiss(seed);
+    assert.equal(sw.staleRound, 0, 'nothing to report without a correction, seed ' + seed);
+    assert.equal(sw.stuck, false);
+    // The host flips a result two rounds before the last one drawn.
+    const wrong = matches.find((m) => m.swiss_round === sw.currentRound - 2);
+    [wrong.score_a, wrong.score_b] = [wrong.score_b, wrong.score_a];
+    const after = L.deriveSwiss(teams, matches, { cross: {} });
+    assert.ok(after.staleRound > wrong.swiss_round, 'seed ' + seed);
+    // A round is never offered with no games, or with a team left out.
+    if (after.stuck) { stuck++; assert.equal(after.canDraw, false); }
+    if (after.canDraw) {
+      const alive = after.standings.rows.filter((r) => r.status === 'alive').length;
+      assert.equal(L.swissPairings(after.standings, after.played).length * 2, alive, 'seed ' + seed);
+    }
+    // Deleting the reported round and later ones leaves rounds that fit.
+    const kept = matches.filter((m) => m.swiss_round < after.staleRound);
+    const redo = L.deriveSwiss(teams, kept, { cross: {} });
+    assert.equal(redo.staleRound, 0, 'seed ' + seed);
+    assert.equal(redo.canDraw, true, 'seed ' + seed);
+  }
+  assert.ok(stuck > 0, 'some of these corrections leave the rounds stuck');
+});
+
 test('Swiss: teams only meet teams with the same record, and never twice', () => {
   for (let seed = 1; seed <= 300; seed++) {
     const { matches } = playSwiss(seed);
