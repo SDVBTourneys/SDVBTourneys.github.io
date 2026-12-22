@@ -37,6 +37,9 @@
     editId: null,
     qrCode: '',
     filling: null,
+    draft: null,      // a score that didn't save: { id, a, b, note, message }
+    busy: false,      // an action is on its way to the server
+    unreachable: null, // signed in, but nothing could be loaded yet: why
     updatedAt: null
   };
   var root = null;
@@ -60,9 +63,11 @@
   function flash(text, isError) { S.flash = { text: text, error: !!isError }; }
   function clockTime(d) { return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); }
 
-  // Turn database error text into something a person can act on.
-  function friendly(msg) {
-    msg = String(msg || '');
+  // Turn an error into something a person can act on.
+  function friendly(err) {
+    if (err.network) return 'Couldn\u2019t reach the scores database. Check your connection and try again.';
+    if (isDown(err)) return 'The scores database isn\u2019t answering right now. Try again in a minute.';
+    var msg = String(err.message || '');
     if (/teams_pool_slot/.test(msg)) return 'Another team already has that pool and slot.';
     if (/duplicate key/.test(msg) && /teams/.test(msg)) return 'A team with that name already exists in this tournament.';
     if (/duplicate key/.test(msg) && /players/.test(msg)) return 'A player with that name is already in this tournament.';
@@ -92,18 +97,51 @@
     return side.seed ? 'Seed ' + side.seed : 'Winner of ' + gameTitle(side.winnerOf);
   }
 
+  // ---------------------------------------------------------------- network
+
+  // The database stops a host action after 8s, so 15s without a full answer
+  // means the connection is the problem.
+  var TIMEOUT_MS = 15000;
+
+  // Resolves with the answer. A failure has err.status when the server
+  // answered with an error, or err.network when no full answer came back. A
+  // change may have been saved even then: only its answer was lost.
+  function send(path, opts) {
+    var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, TIMEOUT_MS) : null;
+    if (ctrl) opts.signal = ctrl.signal;
+    return fetch(CFG.supabaseUrl + path, opts).then(function (res) {
+      return res.text().then(function (txt) {
+        var data = null;
+        if (txt) { try { data = JSON.parse(txt); } catch (e) { data = txt; } }
+        if (!res.ok) {
+          var err = new Error((data && (data.error_description || data.message || data.msg)) || ('HTTP ' + res.status));
+          err.status = res.status;
+          throw err;
+        }
+        return data;
+      });
+    }).then(function (data) {
+      clearTimeout(timer);
+      return data;
+    }, function (err) {
+      clearTimeout(timer);
+      if (!err.status) err.network = true;
+      throw err;
+    });
+  }
+
+  // The connection or the server is failing, which says nothing about the
+  // request itself or the sign-in.
+  function isDown(err) { return !!err.network || err.status >= 500 || err.status === 429; }
+
   // ------------------------------------------------------------------- auth
 
   function authToken(grant, body) {
-    return fetch(CFG.supabaseUrl + '/auth/v1/token?grant_type=' + grant, {
+    return send('/auth/v1/token?grant_type=' + grant, {
       method: 'POST',
       headers: { apikey: CFG.publishableKey, 'Content-Type': 'application/json' },
       body: JSON.stringify(body)
-    }).then(function (res) {
-      return res.json().then(function (j) {
-        if (!res.ok) throw new Error(j.error_description || j.msg || j.message || 'Sign-in failed.');
-        return j;
-      });
     });
   }
 
@@ -123,15 +161,31 @@
     S.tournament = null;
     S.matches = [];
     S.teams = [];
+    S.updatedAt = null;
+    S.unreachable = null;
   }
 
+  // Renews the sign-in when it has under 5 minutes left. Only the server
+  // saying no signs you out: if it can't be reached, the current sign-in is
+  // used while it lasts, and the next request tries again.
+  var renewing = null; // one at a time: a renewal can't be used twice
   function ensureToken() {
     if (!S.session) return Promise.resolve();
-    if (S.session.expiresAt - Date.now() > 60000) return Promise.resolve();
-    return authToken('refresh_token', { refresh_token: S.session.refresh }).then(storeSession, function () {
+    if (S.session.expiresAt - Date.now() > 5 * 60000) return Promise.resolve();
+    if (renewing) return renewing;
+    renewing = authToken('refresh_token', { refresh_token: S.session.refresh }).then(function (j) {
+      renewing = null;
+      if (S.session) storeSession(j); // unless you signed out meanwhile
+    }, function (err) {
+      renewing = null;
+      if (isDown(err)) {
+        if (S.session && S.session.expiresAt > Date.now()) return;
+        throw err;
+      }
       signOut();
       throw new Error('Your session expired. Please sign in again.');
     });
+    return renewing;
   }
 
   // -------------------------------------------------------------------- API
@@ -141,50 +195,45 @@
       var headers = { apikey: CFG.publishableKey, 'Content-Type': 'application/json' };
       if (S.session) headers.Authorization = 'Bearer ' + S.session.access;
       Object.keys(extraHeaders || {}).forEach(function (k) { headers[k] = extraHeaders[k]; });
-      return fetch(CFG.supabaseUrl + path, {
+      return send(path, {
         method: method || 'GET',
         headers: headers,
         body: body === undefined ? undefined : JSON.stringify(body)
-      });
-    }).then(function (res) {
-      return res.text().then(function (txt) {
-        var data = null;
-        if (txt) { try { data = JSON.parse(txt); } catch (e) { data = txt; } }
-        if (!res.ok) {
-          var err = new Error((data && (data.message || data.msg || data.error_description)) || ('HTTP ' + res.status));
-          err.status = res.status;
-          throw err;
-        }
-        return data;
       });
     });
   }
   function rpc(name, args) { return request('/rest/v1/rpc/' + name, 'POST', args || {}); }
 
+  // Nothing on the page changes until everything has arrived, so a drop part
+  // way never mixes one tournament with another's teams and games.
   function loadAll() {
     return request('/rest/v1/tournaments?select=*&order=created_at.desc').then(function (list) {
-      S.tournaments = list;
-      S.updatedAt = new Date();
-      if (!S.tid || !list.some(function (t) { return t.id === S.tid; })) {
-        var cur = list.filter(function (t) { return t.is_current; })[0] || list[0];
-        S.tid = cur ? cur.id : null;
-      }
-      S.tournament = list.filter(function (t) { return t.id === S.tid; })[0] || null;
-      if (!S.tournament) {
+      var t = list.filter(function (x) { return x.id === S.tid; })[0] ||
+        list.filter(function (x) { return x.is_current; })[0] || list[0] || null;
+      var show = function () {
+        S.tournaments = list;
+        S.tournament = t;
+        S.tid = t ? t.id : null;
+        S.updatedAt = new Date();
+        S.unreachable = null;
+      };
+      if (!t) {
+        show();
         S.teams = []; S.players = []; S.matches = []; S.manual = { pool: {}, cross: {} }; S.manualRows = []; S.log = [];
         return null;
       }
-      var q = 'tournament_id=eq.' + S.tid;
+      var q = 'tournament_id=eq.' + t.id;
       return Promise.all([
         request('/rest/v1/teams?' + q + '&select=*'),
         request('/rest/v1/matches?' + q + '&select=*'),
         request('/rest/v1/manual_order?' + q + '&select=scope,team_id,order_no'),
         request('/rest/v1/score_log?select=*&order=id.desc&limit=80'),
         // null = unknown (e.g. the has_event_code migration is not applied yet)
-        rpc('has_event_code', { p_tournament_id: S.tid }).then(function (v) { return v === true; }, function () { return null; }),
+        rpc('has_event_code', { p_tournament_id: t.id }).then(function (v) { return v === true; }, function () { return null; }),
         // Players exist only in Draw & Captains tournaments.
-        S.tournament.format === 'captains' ? request('/rest/v1/players?' + q + '&select=*&order=name.asc') : []
+        t.format === 'captains' ? request('/rest/v1/players?' + q + '&select=*&order=name.asc') : []
       ]).then(function (r) {
+        show();
         S.hasCode = r[4];
         S.players = r[5] || [];
         S.teams = r[0];
@@ -196,6 +245,10 @@
         r[1].forEach(function (m) { mine[m.id] = true; });
         S.log = r[3].filter(function (x) { return mine[x.match_id]; });
       });
+    }).catch(function (e) {
+      // Still showing the tournament from before: actions must go to that one.
+      if (S.tournament) S.tid = S.tournament.id;
+      throw e;
     });
   }
 
@@ -214,25 +267,84 @@
   function playerName(id) { var p = S.players.filter(function (x) { return x.id === id; })[0]; return p ? p.name : ''; }
   function doublesTeams() { return S.teams.filter(function (t) { return !t.fours; }); }
 
-  /** Run an action, report the outcome, reload, redraw. */
-  function act(fn, okMessage) {
+  /**
+   * Run an action, reload, redraw, and say what happened. Resolves to true if
+   * the action went through.
+   *
+   * When the connection drops before the answer arrives, the change may or
+   * may not have been saved. wentThrough (optional) looks at the reloaded
+   * data and says which. Without it, the message asks the host to look.
+   */
+  function act(fn, okMessage, wentThrough) {
+    if (S.busy) return Promise.resolve(false);
     S.flash = null;
     if (!S.entryBusy) S.entrySaved = null;
-    return Promise.resolve().then(fn).then(function () {
-      if (okMessage) flash(okMessage, false);
-      return loadAll();
-    }).catch(function (e) {
-      flash(friendly(e.message), true);
-      if (!S.session) return null;
-      return loadAll().catch(function () { /* keep showing what we have */ });
-    }).then(function () { S.confirm = null; render(); });
+    S.busy = true;
+    showBusy();
+    var failed = null;
+    return Promise.resolve().then(fn).catch(function (e) { failed = e; }).then(function () {
+      if (failed && !S.session) return null;
+      return loadAll().then(function () { return null; }, function (e) { return e; });
+    }).then(function (loadError) {
+      if (failed && failed.network && !loadError && wentThrough && wentThrough()) failed = null;
+      if (!S.session) flash(friendly(failed || loadError), true);
+      else if (!failed && !loadError) { if (okMessage) flash(okMessage, false); }
+      else if (!failed) flash((okMessage || 'Done.') + ' The page couldn\u2019t reload, so what you see may be out of date. Tap Refresh in a minute.', false);
+      else if (!failed.network || (wentThrough && !loadError)) flash(friendly(failed), true);
+      else if (!loadError) flash('The connection dropped before an answer came back. The page is up to date now, so check if your change is there before you try again.', true);
+      else flash('Couldn\u2019t reach the scores database, so your change may not have been saved. When you\u2019re back online, tap Refresh and check.', true);
+      S.busy = false;
+      S.confirm = null;
+      if (failed) renderKeepingTyped(); else render();
+      return !failed;
+    });
+  }
+
+  // While an action is on its way: the button you pressed says so.
+  var pressed = null;
+  function showBusy() {
+    if (pressed && pressed.isConnected && pressed.tagName === 'BUTTON' && !pressed.getAttribute('role')) {
+      pressed.disabled = true;
+      pressed.textContent = 'Saving\u2026';
+    }
+    var chip = $('adm-chip');
+    if (chip) chip.textContent = 'Saving\u2026';
   }
 
   /** Reload everything from the server and redraw (used when changing tabs). */
   function reload() {
     return loadAll().catch(function (e) {
-      flash(friendly(e.message), true);
-    }).then(render);
+      flash(friendly(e) + (S.session && S.updatedAt ? ' Showing data from ' + clockTime(S.updatedAt) + '.' : ''), true);
+    }).then(renderKeepingTyped);
+  }
+
+  // Redraw without losing what's typed in a form that is still there after.
+  function renderKeepingTyped() {
+    var key = function (el) {
+      var row = el.closest('[data-team],[data-player]');
+      var scope = el.closest('[data-scope]');
+      return [el.id, el.className, row ? row.getAttribute('data-team') || row.getAttribute('data-player') : '', scope ? scope.getAttribute('data-scope') : ''].join('|');
+    };
+    // Not the pickers that act as soon as they change: they show what's saved.
+    var fields = function () {
+      return [].slice.call(root.querySelectorAll('input, textarea, select')).filter(function (el) {
+        return el.id !== 'adm-tournament' && !el.hasAttribute('data-court-for');
+      });
+    };
+    var original = function (el) {
+      if (el.tagName !== 'SELECT') return el.defaultValue;
+      var o = [].slice.call(el.options).filter(function (x) { return x.defaultSelected; })[0] || el.options[0];
+      return o ? o.value : '';
+    };
+    var typed = {};
+    fields().forEach(function (el) { if (el.value !== original(el)) typed[key(el)] = el.value; });
+    var focused = document.activeElement && document.activeElement.id;
+    render();
+    fields().forEach(function (el) {
+      var k = key(el);
+      if (Object.prototype.hasOwnProperty.call(typed, k)) el.value = typed[k];
+    });
+    if (focused && $(focused)) $(focused).focus();
   }
 
   // ------------------------------------------------------------------ views
@@ -245,11 +357,20 @@
       '<button type="button" class="hub-primary" data-act="login">Sign in</button></div>';
   }
 
+  // Signed in, but nothing has loaded yet (the page was opened with no
+  // connection, or while the database is down).
+  function unreachableView() {
+    return '<div class="hub-panel"><h3>Can\u2019t load the tournament</h3><p>' + esc(S.unreachable) + '</p>' +
+      '<p class="hub-muted">You\u2019re still signed in.</p>' +
+      '<button type="button" class="hub-primary" data-act="retry">Try again</button> ' +
+      '<button type="button" data-act="logout">Sign out</button></div>';
+  }
+
   function topBar() {
-    var html = '<div class="hub-bar"><div class="hub-chip">Signed in as ' + esc(S.session.email || 'host') +
+    var html = '<div class="hub-bar"><div class="hub-chip" id="adm-chip">' + (S.busy ? 'Saving\u2026' : 'Signed in as ' + esc(S.session.email || 'host') +
       (S.updatedAt ? ' \u00b7 data from ' + clockTime(S.updatedAt) : '') + ' ' +
       '<button type="button" data-act="refresh">Refresh</button> ' +
-      '<button type="button" data-act="logout">Sign out</button></div>';
+      '<button type="button" data-act="logout">Sign out</button>') + '</div>';
     if (S.tournaments.length) {
       html += '<select id="adm-tournament" class="hub-select" style="max-width:20em" aria-label="Tournament">';
       S.tournaments.forEach(function (t) {
@@ -851,14 +972,15 @@
       }
       if (S.editId === m.id && S.effects && S.effects.id === m.id) html += effectsHtml();
       else if (S.editId === m.id && gi.ready) {
+        var dr = S.draft && S.draft.id === m.id ? S.draft : { a: scored ? m.score_a : '', b: scored ? m.score_b : '', note: '', message: '' };
         html += '<div class="hub-entry"><div class="hub-entry-scores">' +
-          '<label>' + esc(gi.a) + '<input id="gm-a" type="text" inputmode="numeric" value="' + (scored ? m.score_a : '') + '"></label>' +
-          '<label>' + esc(gi.b) + '<input id="gm-b" type="text" inputmode="numeric" value="' + (scored ? m.score_b : '') + '"></label></div>' +
-          '<input id="gm-note" class="hub-name" type="text" placeholder="Reason (optional, saved in the log)">' +
+          '<label>' + esc(gi.a) + '<input id="gm-a" type="text" inputmode="numeric" value="' + esc(dr.a) + '"></label>' +
+          '<label>' + esc(gi.b) + '<input id="gm-b" type="text" inputmode="numeric" value="' + esc(dr.b) + '"></label></div>' +
+          '<input id="gm-note" class="hub-name" type="text" placeholder="Reason (optional, saved in the log)" value="' + esc(dr.note) + '">' +
           '<div class="hub-entry-actions"><button type="button" class="hub-primary" data-act="game-save" data-id="' + esc(m.id) + '">Save</button>' +
           '<button type="button" data-act="game-clear" data-id="' + esc(m.id) + '">Clear score</button>' +
           '<button type="button" data-act="game-cancel">Cancel</button></div>' +
-          '<div class="hub-entry-msg" id="gm-msg"></div></div>';
+          '<div class="hub-entry-msg' + (dr.message ? ' is-bad' : '') + '" id="gm-msg" role="alert">' + esc(dr.message) + '</div></div>';
       }
       html += '</div>';
     });
@@ -1104,6 +1226,7 @@
       root.innerHTML = (S.flash ? flashHtml() : '') + loginView();
       return;
     }
+    if (S.unreachable) { root.innerHTML = unreachableView(); return; }
     derive();
     var html = topBar() + (S.flash ? flashHtml() : '') + tabs();
     if (S.view === 'overview') html += overviewView();
@@ -1144,19 +1267,35 @@
     var email = val('adm-email').trim();
     var pass = val('adm-pass');
     if (!email || !pass) { flash('Enter your email and password.', true); render(); return; }
+    if (pressed && pressed.isConnected) { pressed.disabled = true; pressed.textContent = 'Signing in\u2026'; }
     authToken('password', { email: email, password: pass }).then(function (j) {
       storeSession(j);
-      return rpc('is_admin');
-    }).then(function (isAdmin) {
+      S.flash = null;
+      return openHostPage();
+    }).catch(function (e) {
+      flash(friendly(e), true);
+    }).then(renderKeepingTyped);
+  }
+
+  // Signed in: check this is a host and load everything. If the server can't
+  // be reached you stay signed in, and the page offers to try again.
+  function openHostPage() {
+    return rpc('is_admin').then(function (isAdmin) {
       if (isAdmin !== true) {
         signOut();
         throw new Error('That account is not set up as a host.');
       }
-      S.flash = null;
       return loadAll();
     }).catch(function (e) {
-      flash(e.message, true);
-    }).then(render);
+      if (!S.session || !isDown(e)) { signOut(); throw e; }
+      S.unreachable = friendly(e);
+    });
+  }
+
+  function retryOpen() {
+    if (!S.session || !S.unreachable) return;
+    if (pressed && pressed.isConnected) { pressed.disabled = true; pressed.textContent = 'Trying\u2026'; }
+    openHostPage().catch(function (e) { flash(friendly(e), true); }).then(render);
   }
 
   function teamRow(id) {
@@ -1316,6 +1455,8 @@
       if (!v.valid) { var msg = $('gm-msg'); if (msg) { msg.textContent = v.reason; msg.className = 'hub-entry-msg is-bad'; } return; }
     }
     var note = val('gm-note').trim() || null;
+    // Kept until it's saved, so going back or a failed save doesn't lose it.
+    S.draft = clear ? null : { id: id, a: a, b: b, note: note || '', message: '' };
     var fx = scoreEffects(m, a, b);
     if (fx.moved.length || fx.drawn) {
       S.effects = { id: id, a: a, b: b, note: note, moved: fx.moved, drawn: fx.drawn };
@@ -1326,10 +1467,28 @@
   }
 
   function sendGame(id, a, b, note) {
+    if (S.busy) return;
     S.effects = null;
+    var before = S.updatedAt;
     act(function () {
       return rpc('admin_set_score', { p_match_id: id, p_score_a: a, p_score_b: b, p_forfeit: false, p_note: note });
-    }, a === null ? 'Score cleared.' : 'Score saved.').then(function () { S.editId = null; render(); });
+    }, a === null ? 'Score cleared.' : 'Score saved.', function () {
+      var m = S.matches.filter(function (x) { return x.id === id; })[0];
+      return !!m && m.score_a === a && m.score_b === b;
+    }).then(function (saved) {
+      if (saved) {
+        if (S.editId === id) S.editId = null;
+        S.draft = null;
+      } else if (S.session && S.flash && a !== null) {
+        // Say it in the form, next to what was typed.
+        S.editId = id;
+        S.draft = { id: id, a: a, b: b, note: note || '', message: S.updatedAt !== before
+          ? 'Not saved. ' + S.flash.text
+          : 'This may not have saved, because the database couldn\u2019t be reached. Your score is still here: tap Save again in a minute.' };
+        S.flash = null;
+      }
+      render();
+    });
   }
 
   function saveTie(panel) {
@@ -1355,7 +1514,11 @@
     var a = btn.getAttribute('data-act');
     var id = btn.getAttribute('data-id');
     var tid = S.tid;
+    // One change at a time. Looking around is fine while one is being saved.
+    if (S.busy && ['view', 'game-filter', 'dismiss', 'toggle'].indexOf(a) < 0) return;
+    pressed = btn;
     switch (a) {
+      case 'retry': retryOpen(); break;
       case 'login': login(); break;
       case 'logout': signOut(); S.flash = null; render(); break;
       case 'dismiss': S.flash = null; render(); break;
@@ -1509,8 +1672,8 @@
         act(function () { return request('/rest/v1/matches?tournament_id=eq.' + tid + '&stage=eq.pool', 'DELETE'); }, 'Schedule deleted.');
         break;
 
-      case 'game-edit': S.editId = id; S.effects = null; render(); break;
-      case 'game-cancel': S.editId = null; S.effects = null; render(); break;
+      case 'game-edit': S.editId = id; S.effects = null; S.draft = null; render(); break;
+      case 'game-cancel': S.editId = null; S.effects = null; S.draft = null; render(); break;
       case 'effects-save': sendGame(S.effects.id, S.effects.a, S.effects.b, S.effects.note); break;
       case 'effects-cancel': S.effects = null; render(); break;
       case 'game-save': saveGame(id, false); break;
@@ -1550,6 +1713,9 @@
   }
 
   function onChange(ev) {
+    pressed = null;
+    // A picker changed while something else is being saved: put it back.
+    if (S.busy && ev.target.matches && ev.target.matches('#adm-tournament, [data-court-for]')) { render(); return; }
     var courtFor = ev.target.getAttribute && ev.target.getAttribute('data-court-for');
     if (courtFor) {
       var c = ev.target.value ? parseInt(ev.target.value, 10) : null;
@@ -1570,7 +1736,7 @@
   }
 
   function onKeydown(ev) {
-    if (ev.key === 'Enter' && /^adm-(email|pass)$/.test(ev.target.id)) { ev.preventDefault(); login(); }
+    if (ev.key === 'Enter' && /^adm-(email|pass)$/.test(ev.target.id)) { ev.preventDefault(); pressed = root.querySelector('[data-act=login]'); login(); }
   }
 
   // ------------------------------------------------------------------- boot
@@ -1581,14 +1747,12 @@
     root.addEventListener('click', onClick);
     root.addEventListener('change', onChange);
     root.addEventListener('keydown', onKeydown);
+    window.addEventListener('online', function () { pressed = null; retryOpen(); });
     var saved = null;
     try { saved = JSON.parse(ssGet(SESSION_KEY) || 'null'); } catch (e) { saved = null; }
     if (!saved) { S.booting = false; render(); return; }
     S.session = saved;
-    rpc('is_admin').then(function (isAdmin) {
-      if (isAdmin !== true) { signOut(); return null; }
-      return loadAll();
-    }).catch(function () { signOut(); }).then(function () { S.booting = false; render(); });
+    openHostPage().catch(function (e) { flash(friendly(e), true); }).then(function () { S.booting = false; render(); });
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
