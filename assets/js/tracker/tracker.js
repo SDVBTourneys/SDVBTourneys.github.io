@@ -1123,14 +1123,14 @@
   }
 
   // Where margins decide it: the team ends level on wins with two or more
-  // others, ranked by point difference in games between them. Shortcuts
-  // first, then the tie itself, so a player can work out the rest (the
-  // games still to play between them are the ones named above it):
-  //   Beat Homer & Marge by 8 or more and you're in, whatever else happens.
+  // others, ranked by point difference in games between them. The tie
+  // first, so a player can work out the rest (the games still to play
+  // between them are the ones named above it), then shortcuts:
   //   3-way tie on wins: the top 2 go through, by point difference in games between them.
   //     Shrek & Fiona   +4
   //     Jim & Pam        0
   //     Jack & Rose     −4
+  //   Beat Homer & Marge by 8 or more and you're in, whatever else happens.
   function pointsTable(road, n) {
     var rg = road.games[n.rows.game];
     var T = function (you, they) { return youThey(road, you, they); };
@@ -1149,6 +1149,16 @@
     };
     var p = function (text, cls) { return '<p class="hub-road-rule' + (cls || '') + '">' + text + '</p>'; };
     var html = '<div class="hub-road-points">';
+    // The tie first, then shortcuts that settle it on their own.
+    var tied = (n.tied || []).slice().sort(function (a, b) { return n.diff[b] - n.diff[a]; });
+    if (tied.length) {
+      var spots = n.spots === 1 ? 'only the top team goes through' : 'the top ' + n.spots + ' go through';
+      var sign = function (d) { return d > 0 ? '+' + d : d < 0 ? '\u2212' + -d : '0'; };
+      html += p('<b>' + tied.length + '-way tie</b> on wins: ' + spots + ', by point difference in games between them. So far:', ' is-tie') +
+        '<div class="hub-road-tie">' + tied.map(function (id) {
+          return '<div class="hub-road-tie-row"><span>' + roadName(id) + '</span><span class="hub-road-tie-n">' + sign(n.diff[id]) + '</span></div>';
+        }).join('') + '</div>';
+    }
     // Bands of the first game's margin that settle it on their own.
     var bands = [];
     n.lines.forEach(function (l) {
@@ -1162,15 +1172,6 @@
     bands.filter(function (b) { return b.k === 'none'; }).forEach(function (b) {
       html += p(rowFull(range(b.from, b.to)) + ' and ' + T('you\u2019re out', 'they\u2019re out') + '.');
     });
-    var tied = (n.tied || []).slice().sort(function (a, b) { return n.diff[b] - n.diff[a]; });
-    if (tied.length) {
-      var spots = n.spots === 1 ? 'only the top team goes through' : 'the top ' + n.spots + ' go through';
-      var sign = function (d) { return d > 0 ? '+' + d : d < 0 ? '\u2212' + -d : '0'; };
-      html += p('<b>' + tied.length + '-way tie</b> on wins: ' + spots + ', by point difference in games between them. So far:', ' is-tie') +
-        '<div class="hub-road-tie">' + tied.map(function (id) {
-          return '<div class="hub-road-tie-row"><span>' + roadName(id) + '</span><span class="hub-road-tie-n">' + sign(n.diff[id]) + '</span></div>';
-        }).join('') + '</div>';
-    }
     return html + '</div>';
   }
 
