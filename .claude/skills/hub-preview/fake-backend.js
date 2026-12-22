@@ -105,6 +105,7 @@ const rpcs = {
       }
     }
     if (!L.validateScore(b.p_score_a, b.p_score_b).valid) return { ok: false, error: 'invalid_score', message: 'That is not a valid final score (to 21, win by 2).' };
+    if (m.score_a === b.p_score_a && m.score_b === b.p_score_b) return { ok: true, unchanged: true, match: m };
     setScore(m, b.p_score_a, b.p_score_b, b.p_entered_by, 'player');
     return { ok: true, match: m };
   },

@@ -82,6 +82,11 @@
     return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
   }
 
+  // "2:41 PM"
+  function shortTime(d) {
+    return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  }
+
   function hasScore(m) { return m.score_a !== null && m.score_a !== undefined; }
 
   function teamName(id) {
@@ -202,6 +207,7 @@
     var savesAtStart = saves;
     inFlight = loadAll().then(function (data) {
       if (saves !== savesAtStart) return;
+      if (state.error) announce('Connected again. Scores are up to date.');
       state.error = null;
       state.loading = false;
       state.updatedAt = new Date();
@@ -225,7 +231,9 @@
       afterData(changed);
     }, function () {
       state.loading = false;
-      state.error = 'Cannot reach the server.';
+      // Say it once when the connection drops, not on every failed check.
+      if (!state.error) announce('Can\'t connect.' + (state.updatedAt ? ' Showing scores from ' + shortTime(state.updatedAt) + '.' : ''));
+      state.error = 'Can\'t connect';
       afterData(true);
     }).then(function () { inFlight = null; }, function (err) { inFlight = null; throw err; });
     return inFlight;
@@ -292,7 +300,8 @@
   }
 
   // editId: a game the line offers to reopen, when it can still be edited.
-  function toast(label, detail, editId) {
+  // unsent: the score is still on this phone, so no check mark.
+  function toast(label, detail, editId, unsent) {
     if (editId) {
       var em = D && D.matchById[editId];
       var egv = em && gameView(em);
@@ -310,7 +319,7 @@
       });
     }
     toastAction = editId ? function () { openEntry(editId); } : null;
-    toastEl.innerHTML = '<span class="fa fa-check" aria-hidden="true"></span>' +
+    toastEl.innerHTML = '<span class="fa ' + (unsent ? 'fa-clock' : 'fa-check') + '" aria-hidden="true"></span>' +
       '<span class="hub-toast-text"><b>' + esc(label) + '</b>' + (detail ? ' ' + esc(detail) : '') + '</span>' +
       (editId ? '<button type="button" class="hub-toast-act">Edit</button>' : '');
     // Sit just above the phone tab bar when it shows.
@@ -1336,7 +1345,7 @@
           var lost = aWon ? g.scoreB : g.scoreA;
           var def = opp ? 'def. ' + teamName(opp) + (won !== null && lost !== null ? ' ' + won + '\u2013' + lost : '') : '';
           out += '<div class="hub-champ ' + k[2] + '"><span class="hub-champ-label"><span class="fa fa-trophy" aria-hidden="true"></span>' +
-            k[1] + '</span><span class="hub-champ-name">' + esc(teamName(g.winner)) +
+            k[1] + '</span><span class="hub-champ-name"><span' + (isMe(g.winner) ? ' class="is-me"' : '') + '>' + esc(teamName(g.winner)) + '</span>' +
             (roster ? ' <span class="hub-champ-roster">' + esc(roster) + '</span>' : '') + '</span>' +
             (def ? '<span class="hub-champ-def">' + esc(def) + '</span>' : '') + '</div>';
         }
@@ -1361,7 +1370,7 @@
   function pickHint(action) {
     var over = tournamentOver();
     return '<p class="hub-muted hub-pick-hint">' + (over ? 'Did you play?' : 'Playing today?') +
-      ' <button type="button" class="hub-link" data-act="tab" data-view="team">' + action + ' in My team</button> to see ' +
+      ' <button type="button" class="hub-link" data-act="picker-open">' + action + '</button> to see ' +
       (over ? 'how you finished.' : 'your next game.') + '</p>';
   }
 
@@ -1604,8 +1613,8 @@
 
   // ------------------------------------------------------------ your team
   //
-  // The team is chosen in a pop-up: on the first QR scan, or from My team.
-  // It is only changed from My team.
+  // The team is chosen in a pop-up: on the first QR scan, or from Home
+  // or My team. It is only changed from My team.
 
   // A first-time QR visitor (no team yet, not skipped for this tournament).
   function maybeAskTeam() {
@@ -1739,7 +1748,23 @@
     pre = pre || '';
     if (at < 0) return pre + esc(name);
     return '<span class="hub-ap-line">' + pre + esc(name.slice(0, at)) + '</span>' +
-      '<span class="hub-ap-line"><span class="hub-ap-amp">&amp;</span> ' + esc(name.slice(at + 3)) + '</span>';
+      '<span class="hub-ap-line"><span class="hub-ap-amp">&amp;</span>&nbsp;' + esc(name.slice(at + 3)) + '</span>';
+  }
+
+  // A long name ("Maximiliano") gets smaller type, down to 12px, so it fits
+  // its column in All pools instead of breaking mid-word.
+  function fitNames() {
+    var table = root && root.querySelector('.hub-ap');
+    if (!table) return;
+    var lines = Array.prototype.slice.call(table.querySelectorAll('.hub-ap-line'));
+    lines.forEach(function (el) { el.style.fontSize = ''; });
+    table.classList.add('is-fitting'); // no breaks inside a word while measuring
+    var sizes = lines.map(function (el) {
+      if (!el.clientWidth || el.scrollWidth <= el.clientWidth) return 0;
+      return Math.max(12, Math.floor(parseFloat(getComputedStyle(el).fontSize) * el.clientWidth / el.scrollWidth * 10) / 10);
+    });
+    table.classList.remove('is-fitting');
+    lines.forEach(function (el, i) { if (sizes[i]) el.style.fontSize = sizes[i] + 'px'; });
   }
 
   // The dashed rule under 3rd place (top 3 go to the winners bracket), as
@@ -2155,7 +2180,7 @@
       return '<div class="hub-tree-team' + (won ? ' is-win' : '') + (isMe(team) ? ' is-me' : '') + '"><span class="hub-name">' + esc(teamName(team)) + '</span>' +
         '<span class="hub-score">' + (scored ? score : '') + '</span></div>';
     };
-    return '<div class="hub-tree-card' + (mine ? ' is-mine' : '') + (can ? ' is-open' : '') + (m.pending ? ' is-pending' : '') + '" data-mid="' + esc(m.id) + '"' + attrs + '>' +
+    return '<div class="hub-tree-card' + (mine ? ' is-mine' : '') + (scored ? '' : ' is-unplayed') + (can ? ' is-open' : '') + (m.pending ? ' is-pending' : '') + '" data-mid="' + esc(m.id) + '"' + attrs + '>' +
       '<div class="hub-tree-head"><span>#' + m.game_number + (m.court ? ' · <span class="hub-nowrap">Court ' + m.court + '</span>' : '') + '</span>' + mark + '</div>' +
       side(m.team_a, m.score_a, scored && m.score_a > m.score_b) +
       side(m.team_b, m.score_b, scored && m.score_b > m.score_a) + '</div>';
@@ -2257,11 +2282,13 @@
     });
   }
 
-  var swissResizeTimer = null;
+  // Both depend on the width (and fitNames on the site font being loaded).
+  var resizeTimer = null;
   window.addEventListener('resize', function () {
-    clearTimeout(swissResizeTimer);
-    swissResizeTimer = setTimeout(drawSwissLines, 120);
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(function () { drawSwissLines(); fitNames(); }, 120);
   });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { fitNames(); });
 
 
   // A word players won't know, with a small ? beside it. Tapping the ?
@@ -2339,9 +2366,13 @@
     var sw = D.swiss;
     if (!sw.currentRound) return '<p class="hub-muted">Round 1 has not been drawn yet.</p>';
     var cur = sw.rounds[sw.rounds.length - 1];
+    if (sw.finished) {
+      // Your team's card above already says what comes next.
+      return '<p class="hub-muted">All ' + sw.games.length + ' games played</p>' +
+        (state.myTeam ? '' : '<div class="hub-court is-done">The brackets are set once the host finalizes the Swiss rounds.</div>');
+    }
     var played = cur.games.filter(hasScore).length;
     var html = '<p class="hub-muted">' + played + ' of ' + cur.games.length + ' games played</p>';
-    if (sw.finished) return html + '<div class="hub-court is-done">The brackets are set once the host finalizes the Swiss rounds.</div>';
     if (sw.currentDone) return html + '<div class="hub-court is-done">Round ' + sw.currentRound + ' is done. The host draws round ' + sw.nextRound + ' next.</div>';
     // On now: the first unscored game on each court. Every line is a game in
     // progress, so they all get the "now" look (is-all-now).
@@ -2591,7 +2622,7 @@
     var attrs = can
       ? ' data-act="open" data-id="' + esc(row.id) + '" role="button" tabindex="0" aria-label="' + (scored ? 'Edit score: ' : 'Enter score: ') + esc(gameTitle(g.id)) + '"'
       : '';
-    return '<div class="hub-tree-card' + (mine ? ' is-mine' : '') + (can ? ' is-open' : '') + (row && row.pending ? ' is-pending' : '') + '"' + (row ? ' data-mid="' + esc(row.id) + '"' : '') + attrs + '>' +
+    return '<div class="hub-tree-card' + (mine ? ' is-mine' : '') + (scored ? '' : ' is-unplayed') + (can ? ' is-open' : '') + (row && row.pending ? ' is-pending' : '') + '"' + (row ? ' data-mid="' + esc(row.id) + '"' : '') + attrs + '>' +
       '<div class="hub-tree-head"><span>' + esc(head || gameShort(g.id)) + '</span>' + mark + '</div>' +
       treeSide(g.teamA, tplGame.a, g.scoreA, scored && g.scoreA > g.scoreB) +
       treeSide(g.teamB, tplGame.b, g.scoreB, scored && g.scoreB > g.scoreA) +
@@ -2644,6 +2675,7 @@
     var html = '';
     var team = state.myTeam && D.teamById[state.myTeam];
     if (!team) {
+      if (!state.teams.length) return '<div class="hub-panel"><h3>My team</h3><p class="hub-muted">Teams aren\'t in yet. Once the host adds them, pick yours here.</p></div>';
       return '<div class="hub-panel"><h3>My team</h3><p class="hub-muted">Pick your team to see your next game and all your results in one place.</p>' +
         '<button type="button" class="hub-btn hub-btn-score" data-act="picker-open">Choose your team</button></div>';
     }
@@ -2666,9 +2698,6 @@
       '<p class="hub-change-team">Not you? <button type="button" class="hub-link" data-act="picker-open">Change team</button></p></div>';
     html += nextGameCard();
     if (isSwiss()) {
-      if (row && row.status !== 'alive' && !state.tournament.pools_finalized) {
-        html += '<p class="hub-legend">' + (row.status === 'winners' ? 'Reached 3 wins: plays in the winners bracket.' : 'Reached 3 losses: plays in the losers bracket.') + '</p>';
-      }
       html += '<h3>Swiss games</h3><div class="hub-games">';
       D.swiss.games.forEach(function (m) {
         if (m.team_a === team.id || m.team_b === team.id) html += gameRow(m, 'R' + m.swiss_round);
@@ -2697,6 +2726,7 @@
   function renderMeCaptains() {
     var me = state.myPlayer && playerById(state.myPlayer);
     if (!me) {
+      if (!state.players.length) return '<div class="hub-panel"><h3>My team</h3><p class="hub-muted">Players aren\'t in yet. Once the host adds them, pick your name here.</p></div>';
       return '<div class="hub-panel"><h3>My team</h3><p class="hub-muted">Pick your name to see your next game and all your results in one place.</p>' +
         '<button type="button" class="hub-btn hub-btn-score" data-act="picker-open">Pick your name</button></div>';
     }
@@ -2843,7 +2873,22 @@
     var wasOpen = !!modal && !modal.hidden;
     if (!wasOpen && (state.entry || state.picker)) rememberOpener();
     drawModal();
-    if (wasOpen && modal.hidden) restoreFocus();
+    var isOpen = !!modal && !modal.hidden;
+    if (wasOpen && !isOpen) restoreFocus();
+    if (wasOpen !== isOpen) modalHistory(isOpen);
+  }
+
+  // An open pop-up is its own history entry, so the phone's Back button
+  // closes it (popstate, at the end of this file) instead of changing the
+  // page behind it. Closing it any other way steps back over that entry.
+  function modalHistory(open) {
+    var h = window.history;
+    if (!h || !h.pushState) return;
+    if (open) {
+      try { h.pushState({ hubView: state.view, hubModal: true }, '', window.location.href); } catch (e) { /* not essential */ }
+    } else if (h.state && h.state.hubModal) {
+      h.back();
+    }
   }
 
   function drawModal() {
@@ -2873,7 +2918,10 @@
       '<h3 id="hub-modal-title">' + (gv.scoreA !== null ? 'Edit score' : 'Enter score') + '</h3>' +
       '<p class="hub-muted hub-modal-sub">' + esc(label) + '</p>' +
       // A saved score is about to be replaced: say which one.
-      (gv.scoreA !== null ? '<p class="hub-entry-replace">Replacing the saved score, ' + gv.scoreA + '\u2013' + gv.scoreB + '.</p>' : '') +
+      (gv.scoreA !== null ? '<p class="hub-entry-replace">Replacing the saved score, ' + gv.scoreA + '\u2013' + gv.scoreB + '.' +
+        // Players can't clear a score, only the host can. (One still waiting
+        // to send isn't on the host page yet.)
+        (gv.row.pending ? '' : '<span class="hub-entry-wrong">Wrong game? Ask the host to clear it.</span>') + '</p>' : '') +
       '<div class="hub-entry-scores">' +
         '<label><span class="hub-name' + (meA ? ' is-me' : '') + '">' + a + (meA ? you : '') + '</span><input id="hub-sa" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" value="' + esc(e.a) + '"></label>' +
         '<label><span class="hub-name' + (meB ? ' is-me' : '') + '">' + b + (meB ? you : '') + '</span><input id="hub-sb" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" value="' + esc(e.b) + '"></label>' +
@@ -2925,6 +2973,9 @@
         // number), so say quietly why Save is off without calling it wrong.
         else { text = 'Save turns on once the score is a finished game.'; cls = 'is-hint'; }
       }
+    } else if (!e.message && [e.a, e.b].some(function (x) { return x.trim() && !/^\d{1,3}$/.test(x.trim()); })) {
+      text = 'Each score is a number, like 21.';
+      cls = 'is-bad';
     }
     var codeOk = !e.needCode || e.code.trim().length > 0;
     if (valid && !codeOk && !e.message) text += '. Enter the event code to save.';
@@ -3010,6 +3061,8 @@
         state.entry = null;
         renderModal();
         render();
+        // The notice is at the top of the page; this shows where you are.
+        toast('Not sent yet: no signal.', 'Kept on this phone. It sends when you\'re back online.', null, true);
       } else {
         e.busy = false;
         e.message = res.message;
@@ -3058,12 +3111,14 @@
 
   function chipHtml() {
     var q = state.queue.length;
+    // While there's no connection, say how old the scores on screen are.
+    var asOf = state.error && state.updatedAt ? ' \u00b7 updated ' + esc(shortTime(state.updatedAt)) : '';
     if (q) {
-      return '<span class="hub-chip is-warn">' + q + ' score' + (q > 1 ? 's' : '') + ' waiting to send ' +
+      return '<span class="hub-chip is-warn">' + q + ' score' + (q > 1 ? 's' : '') + (asOf ? ' waiting' + asOf : ' waiting to send') + ' ' +
         '<button type="button" data-act="retry">Retry now</button></span>';
     }
     if (state.error) {
-      return '<span class="hub-chip is-bad">' + esc(state.error) + ' <button type="button" data-act="refresh">Try again</button></span>';
+      return '<span class="hub-chip is-bad">' + esc(state.error) + asOf + ' <button type="button" data-act="refresh">Try again</button></span>';
     }
     var pulse = state.pulseUntil && Date.now() < state.pulseUntil;
     return '<span class="hub-chip"><span class="hub-live-dot' + (pulse ? ' is-pulse' : '') + '" aria-hidden="true"></span>' + esc(updatedText()) + '</span>';
@@ -3133,6 +3188,7 @@
     markYourTeam();
     renderTabbar();
     drawSwissLines();
+    fitNames();
     slideThumbs();
     flashScores();
     flashRoad();
@@ -3562,8 +3618,10 @@
     loadQueue();
     takeCodeFromUrl();
     var hs = window.history && window.history.state;
-    if (hs && hs.hubView) state.view = hs.hubView;
+    if (hs && hs.hubView && !hs.hubModal) state.view = hs.hubView;
     else if (window.history && window.history.replaceState) {
+      // (Reloading with a pop-up open lands here too: it's closed now.)
+      if (hs && hs.hubView) state.view = hs.hubView;
       try { window.history.replaceState({ hubView: state.view }, '', window.location.href); } catch (e) { /* not essential */ }
     }
     state.myTeam = lsGet(KEYS.team);
@@ -3603,6 +3661,7 @@
     if (!state.open || window.location.hash !== '#hub') return;
     var v = ev.state && ev.state.hubView;
     if (!v) return;
+    if ((state.entry || state.picker) && !ev.state.hubModal) closeModal();
     state.poolMenu = false;
     goTo(v, true);
     renderTabbar();

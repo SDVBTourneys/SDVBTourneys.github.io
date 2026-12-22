@@ -61,6 +61,7 @@ secrets, personal details or real event codes in it.
   champion lines use gold `--gold` (winners bracket, both Draw & Captains
   titles) and silver `--silver` (losers bracket), on the trophy and rule only.
 - Your team is shown by an orange name only, not by highlighting the row.
+  That includes the champion lines when your team won.
 - Bold means the winner. Muted `--mute` text is for secondary details.
 - Tap targets are at least 44px tall.
 - Point diff is hidden from pool standings (pool table, Home All pools,
@@ -80,6 +81,8 @@ secrets, personal details or real event codes in it.
 - The hub article is CSS-transformed, which breaks `position: fixed`
   inside it. So the score modal and the phone tab bar are appended to
   `<body>`.
+- An open pop-up is its own history entry (`modalHistory` in tracker.js), so
+  the phone's Back button closes it.
 - Because the tab bar is fixed, full-page screenshots show it mid-page.
   That's an artifact of the screenshot, not a bug.
 

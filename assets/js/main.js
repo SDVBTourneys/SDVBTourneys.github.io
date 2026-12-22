@@ -310,7 +310,7 @@
 
 				// Article visible? Hide.
 					if ($body.hasClass('is-article-visible'))
-						$main._hide(true);
+						location.hash = '';
 
 			});
 
@@ -322,7 +322,7 @@
 
 						// Article visible? Hide.
 							if ($body.hasClass('is-article-visible'))
-								$main._hide(true);
+								location.hash = '';
 
 						break;
 
