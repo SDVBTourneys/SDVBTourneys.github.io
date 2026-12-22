@@ -402,17 +402,21 @@
 
   function entryMode(t) { return t.locked ? 'final' : t.entry_open ? 'open' : 'closed'; }
 
+  // Status Complete closes score entry for players whatever is picked here, so
+  // the panel shows Final and can't be changed until the status is.
   function entryPanel(t) {
-    var cur = S.entryBusy || entryMode(t);
+    var over = t.status === 'complete';
+    var cur = S.entryBusy || (over ? 'final' : entryMode(t));
     var html = '<div class="hub-panel"><h3>Score entry</h3><div class="adm-choice" role="radiogroup" aria-label="Score entry">';
     ENTRY_MODES.forEach(function (m) {
       html += '<button type="button" class="adm-choice-opt" role="radio" aria-checked="' + (cur === m[0] ? 'true' : 'false') + '"' +
-        ' data-act="entry-mode" data-mode="' + m[0] + '"' + (S.entryBusy ? ' disabled' : '') + '>' +
+        ' data-act="entry-mode" data-mode="' + m[0] + '"' + (S.entryBusy || over ? ' disabled' : '') + '>' +
         '<span class="adm-choice-dot" aria-hidden="true"></span><span class="adm-choice-text"><span class="adm-choice-label">' + m[1] + '</span>' +
         '<span class="adm-choice-desc">' + esc(m[2]) + '</span></span></button>';
     });
     html += '</div>';
     if (S.entryBusy) html += '<p class="hub-muted adm-choice-note" aria-live="polite">Saving…</p>';
+    else if (over) html += '<p class="hub-muted adm-choice-note">The tournament\u2019s status is Complete, so score entry is closed for players. To reopen it, first change Status in Settings below.</p>';
     else if (S.entrySaved) html += '<p class="hub-ok adm-choice-note" aria-live="polite">Saved. Score entry is ' + S.entrySaved + '.</p>';
     return html + '</div>';
   }
