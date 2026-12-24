@@ -589,11 +589,9 @@
 
   // ------------------------------------------------------------------ views
 
-  // How ties were broken: one note per tied group under the table, with the
-  // numbers. Once the pool is done there is a note for every tie. During
-  // pool play the order is provisional, so a tie gets a note ("for now")
-  // only when the rules put it in a different order than DIFF, which is
-  // when the table would otherwise look wrong.
+  // How ties were broken: one short note per tied group, led by its record
+  // ("2-1: A beat B 21-19."). The dropdown's tie count says "for now" while
+  // the pool is still being played, so the notes don't repeat it.
   function tieName(id) {
     return '<span class="hub-tie-name' + (isMe(id) ? ' is-me' : '') + '">' + esc(teamName(id)) + '</span>';
   }
@@ -619,7 +617,7 @@
       var hi = m ? Math.max(m.score_a, m.score_b) : '', lo = m ? Math.min(m.score_a, m.score_b) : '';
       return tieName(ids[0]) + ' beat <span class="hub-nw">' + tieName(ids[1]) + (m ? ' ' + hi + '\u2013' + lo : '') + '.</span>';
     }
-    if (how === 'manual') return 'Host decided: ' + ids.map(tieName).join(', then ') + '.';
+    if (how === 'manual') return 'Host decided on ' + ids.map(tieName).join(', then ') + '.';
     if (how === 'unresolved') {
       return live ? listNames(ids) + ' still level, so point diff orders them for now.' : listNames(ids) + ' still tied. Host decides.';
     }
@@ -643,12 +641,12 @@
     runs(st.rows, function (r) { return r.w + '-' + r.l; }).forEach(function (grp) {
       if (grp.length < 2) return;
       if (live && grp.every(function (r) { return r.tiebreak === 'unresolved'; })) { level = true; return; }
-      var text = live ? 'Tied at ' + record(grp[0]) + ' for now. ' : 'Tie at ' + record(grp[0]) + '. ';
+      var text = record(grp[0]) + ': ';
       if (grp.length === 2 || grp[0].tiePoints === null) {
         text += settledBy(grp, games, live);
       } else {
-        text += 'Point diff in their games: ' +
-          grp.map(function (r) { return tieName(r.teamId) + ' ' + signed(r.tiePoints); }).join(', ') + '.';
+        text += grp.map(function (r) { return '<span class="hub-nw">' + tieName(r.teamId) + ' ' + signed(r.tiePoints) + '</span>'; }).join(', ') +
+          ' (point diff in their games).';
         runs(grp, function (r) { return r.tiePoints; }).forEach(function (sub) {
           if (sub.length < 2) return;
           text += ' ' + settledBy(sub, games, live);

@@ -75,7 +75,8 @@ secrets, personal details or real event codes in it.
   It shows only where it decides something: 3-way tie notes, Your road's
   margin tables, and the "How seeding works" dropdown (diff only for teams
   on the same place and wins). Swiss and the host page still show it.
-- Tiebreak notes: one for every tie, worded "for now" during pool play.
+- Tiebreak notes: one for every tie, kept short and led by the record
+  ("2–1: Ross & Rachel beat Homer & Marge 21–19."), not "Tied at 2–1".
   Ties the rules can't split yet share one line saying they are listed by
   point diff for now. On a pool page the notes sit inside the one "Ties and
   seeding" dropdown under the table (with the tie rules and seeding), and its
