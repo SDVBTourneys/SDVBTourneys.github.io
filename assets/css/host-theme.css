@@ -134,6 +134,27 @@ body.is-host #admin { background: none; box-shadow: none; }
 #admin .hub-ok { color: var(--mute); }
 #admin .hub-ok::before { content: "\2713"; margin-right: 0.45em; color: var(--sys); }
 
+/* What needs fixing in a form, under the field */
+#admin .adm-err { margin: 0.2em 0 1em; padding-left: 0.9em; border-left: 1px solid var(--bad); color: var(--bad); }
+#admin input[aria-invalid], #admin textarea[aria-invalid], #admin select[aria-invalid] { border-bottom-color: var(--bad); }
+
+/* What just happened: pinned to the bottom of the screen */
+.adm-toast {
+  position: fixed; z-index: 100; left: 1rem; right: 1rem; bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+  max-width: 34rem; margin: 0 auto; padding: 0.3em 1em; display: none; align-items: center; justify-content: space-between; gap: 1em;
+  border: 1px solid #6f9cff; border-radius: 4px; background: #131519; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+  color: #fff; font-size: 0.95rem; line-height: 1.4;
+}
+.adm-toast.is-on { display: flex; }
+.adm-toast.is-error { border-color: #ff9b8f; }
+.adm-toast span { padding: 0.5em 0; }
+.adm-toast button {
+  flex: none; min-width: 44px; min-height: 44px; height: auto; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none;
+  color: #6f9cff !important; font-size: 0.95rem; font-weight: 600; letter-spacing: 0.02em; text-transform: none; line-height: 1.2;
+}
+.adm-toast button:hover { background: none; text-decoration: underline; text-underline-offset: 0.25em; }
+.adm-toast button:focus-visible { outline: 2px solid #6f9cff; outline-offset: 2px; }
+
 /* ---- Switches: blue when on */
 #admin button.hub-toggle { min-height: 44px; color: #fff !important; font-weight: 400; letter-spacing: 0; }
 #admin button.hub-toggle:hover { text-decoration: none; }
@@ -178,8 +199,9 @@ body.is-host #admin { background: none; box-shadow: none; }
 
 /* Tie decisions: team name, then its place number */
 #admin .hub-panel[data-scope] .hub-entry-scores { align-items: center; margin: 0; border-bottom: 1px solid var(--line); }
-#admin .hub-panel[data-scope] .hub-entry-scores label { margin: 0; font-size: 1em; font-weight: 400; letter-spacing: 0; color: #fff; }
-#admin .hub-panel[data-scope] .tie-order { border-bottom: 0; text-align: center; font-weight: 600; }
+#admin .hub-panel[data-scope] .hub-entry-scores label { margin: 0; font-size: 1em; font-weight: 400; letter-spacing: 0; text-transform: none; color: #fff; }
+/* Its own bright underline, clear of the row's rule, shows where to type */
+#admin .hub-panel[data-scope] .tie-order { flex: none; width: 4.5em; height: 40px; margin: 6px 0 10px; border-bottom-color: #fff; text-align: center; font-weight: 600; }
 #admin .hub-panel[data-scope] button[data-act="tie-save"] { margin-top: 1.2em; }
 
 /* ---- Activity log */
@@ -273,4 +295,5 @@ body.is-host #admin { background: none; box-shadow: none; }
 #admin .adm-effects li { padding: 0.5em 0; border-top: 1px solid var(--line); }
 #admin .adm-effects p { margin: 0 0 0.6em; }
 #admin .adm-effects button { min-height: 44px; }
-#admin button[data-act="effects-cancel"] { color: var(--mute) !important; }
+#admin button[data-act="effects-cancel"],
+#admin button[data-act="conflict-keep"] { color: var(--mute) !important; }
