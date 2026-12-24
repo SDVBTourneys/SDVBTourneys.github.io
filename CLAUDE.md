@@ -114,7 +114,12 @@ secrets, personal details or real event codes in it.
   naming the game.
 - Host page: only the server refusing the sign-in signs the host out, never a
   lost connection. `act()` runs one change at a time and, when the answer is
-  lost, reloads to see whether it was saved. Failed forms keep what was typed.
+  lost, reloads to see whether it was saved. Failed forms keep what was typed:
+  use `formError()` for something to fix in a form (it shows under the field
+  and doesn't redraw) and `flash()` for the message at the bottom of the screen.
+- Host page: checks for changes every 15s, but only while nothing is open or
+  half-typed (`isIdle`). Saving a score first gets the games again and asks if
+  that game's score changed since the host opened it (`checkThenSend`).
 - Status Complete closes score entry for players (in `enter_score` and on the
   hub), like Score entry set to Final. The host can still fix scores.
 - Pools: 4 pools of 5, 10 games each. Standings group teams by record;

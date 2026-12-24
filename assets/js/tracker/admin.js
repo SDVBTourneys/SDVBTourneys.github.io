@@ -38,6 +38,9 @@
     qrCode: '',
     filling: null,
     draft: null,      // a score that didn't save: { id, a, b, note, message }
+    seen: null,       // the open game's score when it was opened: { id, a, b }
+    conflict: null,   // the open game's score changed since: what you were saving
+    loads: 0,         // how many times everything has been loaded
     busy: false,      // an action is on its way to the server
     unreachable: null, // signed in, but nothing could be loaded yet: why
     updatedAt: null
@@ -60,7 +63,9 @@
   function val(id) { var el = $(id); return el ? el.value : ''; }
   function hasScore(m) { return m.score_a !== null && m.score_a !== undefined; }
   function teamName(id) { var t = D && D.teamById[id]; return t ? t.name : ''; }
-  function flash(text, isError) { S.flash = { text: text, error: !!isError }; }
+  // The message at the bottom of the screen. Errors stay until dismissed; so
+  // does anything marked `stay`. The rest go away by themselves.
+  function flash(text, isError, stay) { S.flash = { text: text, error: !!isError, stay: !!(isError || stay) }; }
   function clockTime(d) { return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); }
 
   // Turn an error into something a person can act on.
@@ -206,7 +211,9 @@
 
   // Nothing on the page changes until everything has arrived, so a drop part
   // way never mixes one tournament with another's teams and games.
-  function loadAll() {
+  // stillWanted (optional) is asked once it has: false drops the answer.
+  function loadAll(stillWanted) {
+    S.loads++;
     return request('/rest/v1/tournaments?select=*&order=created_at.desc').then(function (list) {
       var t = list.filter(function (x) { return x.id === S.tid; })[0] ||
         list.filter(function (x) { return x.is_current; })[0] || list[0] || null;
@@ -218,6 +225,7 @@
         S.unreachable = null;
       };
       if (!t) {
+        if (stillWanted && !stillWanted()) return null;
         show();
         S.teams = []; S.players = []; S.matches = []; S.manual = { pool: {}, cross: {} }; S.manualRows = []; S.log = [];
         return null;
@@ -233,6 +241,7 @@
         // Players exist only in Draw & Captains tournaments.
         t.format === 'captains' ? request('/rest/v1/players?' + q + '&select=*&order=name.asc') : []
       ]).then(function (r) {
+        if (stillWanted && !stillWanted()) return;
         show();
         S.hasCode = r[4];
         S.players = r[5] || [];
@@ -289,7 +298,7 @@
       if (failed && failed.network && !loadError && wentThrough && wentThrough()) failed = null;
       if (!S.session) flash(friendly(failed || loadError), true);
       else if (!failed && !loadError) { if (okMessage) flash(okMessage, false); }
-      else if (!failed) flash((okMessage || 'Done.') + ' The page couldn\u2019t reload, so what you see may be out of date. Tap Refresh in a minute.', false);
+      else if (!failed) flash((okMessage || 'Done.') + ' The page couldn\u2019t reload, so what you see may be out of date. Tap Refresh in a minute.', false, true);
       else if (!failed.network || (wentThrough && !loadError)) flash(friendly(failed), true);
       else if (!loadError) flash('The connection dropped before an answer came back. The page is up to date now, so check if your change is there before you try again.', true);
       else flash('Couldn\u2019t reach the scores database, so your change may not have been saved. When you\u2019re back online, tap Refresh and check.', true);
@@ -318,6 +327,22 @@
     }).then(renderKeepingTyped);
   }
 
+  // The form fields on the page. Not the pickers that act as soon as they
+  // change: they show what's saved.
+  function formFields() {
+    return [].slice.call(root.querySelectorAll('input, textarea, select')).filter(function (el) {
+      return el.id !== 'adm-tournament' && !el.hasAttribute('data-court-for');
+    });
+  }
+  function formToggles() { return [].slice.call(root.querySelectorAll('[data-act="toggle"]')); }
+
+  // Has this field been changed since it was drawn?
+  function isTyped(el) {
+    if (el.tagName !== 'SELECT') return el.value !== el.defaultValue;
+    var o = [].slice.call(el.options).filter(function (x) { return x.defaultSelected; })[0] || el.options[0];
+    return el.value !== (o ? o.value : '');
+  }
+
   // Redraw without losing what's typed in a form that is still there after.
   function renderKeepingTyped() {
     var key = function (el) {
@@ -325,26 +350,100 @@
       var scope = el.closest('[data-scope]');
       return [el.id, el.className, row ? row.getAttribute('data-team') || row.getAttribute('data-player') : '', scope ? scope.getAttribute('data-scope') : ''].join('|');
     };
-    // Not the pickers that act as soon as they change: they show what's saved.
-    var fields = function () {
-      return [].slice.call(root.querySelectorAll('input, textarea, select')).filter(function (el) {
-        return el.id !== 'adm-tournament' && !el.hasAttribute('data-court-for');
-      });
-    };
-    var original = function (el) {
-      if (el.tagName !== 'SELECT') return el.defaultValue;
-      var o = [].slice.call(el.options).filter(function (x) { return x.defaultSelected; })[0] || el.options[0];
-      return o ? o.value : '';
-    };
     var typed = {};
-    fields().forEach(function (el) { if (el.value !== original(el)) typed[key(el)] = el.value; });
+    formFields().forEach(function (el) { if (isTyped(el)) typed[key(el)] = el.value; });
+    var on = formToggles().filter(function (el) { return isOn(el.id); }).map(function (el) { return el.id; });
     var focused = document.activeElement && document.activeElement.id;
     render();
-    fields().forEach(function (el) {
+    formFields().forEach(function (el) {
       var k = key(el);
       if (Object.prototype.hasOwnProperty.call(typed, k)) el.value = typed[k];
     });
+    on.forEach(function (id) { if ($(id)) $(id).setAttribute('aria-checked', 'true'); });
+    showPlayersBox();
     if (focused && $(focused)) $(focused).focus();
+  }
+
+  // The New tournament form asks for player names only for Draw & Captains.
+  function showPlayersBox() {
+    var wrap = $('new-players-wrap');
+    if (wrap) wrap.hidden = val('new-format') !== 'captains';
+  }
+
+  // Something in a form needs fixing: say so under the field, and leave
+  // everything typed as it is. `after` is what the message goes under when
+  // that isn't the field itself.
+  function formError(field, text, after) {
+    clearFormError();
+    S.flash = null;
+    showFlash();
+    var p = document.createElement('p');
+    p.className = 'adm-err';
+    p.id = 'adm-err';
+    p.setAttribute('role', 'alert');
+    p.textContent = text;
+    (after || field.closest('label') || field).insertAdjacentElement('afterend', p);
+    field.setAttribute('aria-invalid', 'true');
+    field.setAttribute('aria-describedby', 'adm-err');
+    field.focus();
+    p.scrollIntoView({ block: 'nearest' });
+  }
+  function clearFormError() {
+    var p = $('adm-err');
+    if (p) p.remove();
+    [].forEach.call(root.querySelectorAll('[aria-invalid]'), function (el) {
+      el.removeAttribute('aria-invalid');
+      el.removeAttribute('aria-describedby');
+    });
+  }
+
+  // ---- Keeping up with scores players enter
+
+  var CHECK_MS = 15000;
+
+  // Nothing is open, half-typed or on its way, so a redraw interrupts nobody.
+  function isIdle() {
+    if (!S.session || !S.tournament || S.booting || S.busy || S.unreachable || document.hidden) return false;
+    if (S.editId || S.confirm || S.swapFrom || $('adm-err')) return false;
+    var el = document.activeElement;
+    if (el && root.contains(el) && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return false;
+    return !formFields().some(isTyped) && !formToggles().some(function (t) { return isOn(t.id); });
+  }
+
+  // Looks at the tournament's row, whose data_version goes up with every
+  // change to its teams and games, and loads everything only if it changed.
+  var checking = false;
+  function checkForNews() {
+    if (checking || !isIdle()) return;
+    checking = true;
+    var loads = S.loads;
+    var wanted = function () { return S.loads === loads && isIdle(); };
+    request('/rest/v1/tournaments?id=eq.' + S.tid + '&select=*').then(function (rows) {
+      if (!wanted()) return null;
+      if (rows[0] && JSON.stringify(rows[0]) === JSON.stringify(S.tournament)) {
+        S.updatedAt = new Date();
+        if ($('adm-time')) $('adm-time').textContent = clockTime(S.updatedAt);
+        return null;
+      }
+      loads++; // the load below
+      return loadAll(wanted).then(function () { if (wanted()) redrawInPlace(); });
+    }).catch(function (e) {
+      // A failed check changes nothing on the page: the time at the top shows
+      // how old the data is. Only the sign-in ending needs saying.
+      if (!S.session) { flash(friendly(e), true); render(); }
+    }).then(function () { checking = false; });
+  }
+
+  // Redraw with the tab rows and the focused button where they were.
+  function redrawInPlace() {
+    var el = document.activeElement;
+    var at = el && root.contains(el) ? [].indexOf.call(root.querySelectorAll('button'), el) : -1;
+    var same = at >= 0 ? el.textContent + el.getAttribute('data-id') : '';
+    var left = [].map.call(root.querySelectorAll('.hub-tabs'), function (row) { return row.scrollLeft; });
+    render();
+    [].forEach.call(root.querySelectorAll('.hub-tabs'), function (row, i) { row.scrollLeft = left[i]; });
+    var now = root.querySelectorAll('button')[at];
+    if (now && now.textContent + now.getAttribute('data-id') === same) now.focus({ preventScroll: true });
   }
 
   // ------------------------------------------------------------------ views
@@ -367,8 +466,8 @@
   }
 
   function topBar() {
-    var html = '<div class="hub-bar"><div class="hub-chip" id="adm-chip">' + (S.busy ? 'Saving\u2026' : 'Signed in as ' + esc(S.session.email || 'host') +
-      (S.updatedAt ? ' \u00b7 data from ' + clockTime(S.updatedAt) : '') + ' ' +
+    var html = '<div class="hub-bar"><div class="hub-chip" id="adm-chip">' + (S.busy ? 'Saving\u2026' : '<span>Signed in as ' + esc(S.session.email || 'host') +
+      (S.updatedAt ? ' \u00b7 data from <span id="adm-time">' + clockTime(S.updatedAt) + '</span>' : '') + '</span> ' +
       '<button type="button" data-act="refresh">Refresh</button> ' +
       '<button type="button" data-act="logout">Sign out</button>') + '</div>';
     if (S.tournaments.length) {
@@ -463,6 +562,7 @@
           (isCaptains() && D && D.fours && D.fours.started ? ' · 4s draft: ' + (D.fours.complete ? 'done' : D.fours.picks.length + ' of 12 picks') : '')) +
         (t.is_current ? ' · shown on the site' : ' · not shown on the site') + '</p>';
       if (S.hasCode === false) html += noCodeWarning();
+      if (sw) html += swissStaleNotice(true);
       if (!t.is_current) html += '<button type="button" data-act="make-current">Show this tournament on the site</button>';
       html += '</div>';
 
@@ -715,9 +815,9 @@
     var have = {};
     S.players.forEach(function (p) { have[p.name.toLowerCase()] = true; });
     var names = parseNames(val('add-players')).filter(function (n) { return !have[n.toLowerCase()]; });
-    if (!names.length) { flash('Type at least one new name.', true); render(); return; }
+    if (!names.length) { formError($('add-players'), 'Type at least one new name.'); return; }
     if (S.players.length + names.length > L.CAPTAINS.players) {
-      flash('That would make ' + (S.players.length + names.length) + ' players; the draw needs exactly ' + L.CAPTAINS.players + '.', true); render(); return;
+      formError($('add-players'), 'That would make ' + (S.players.length + names.length) + ' players; the draw needs exactly ' + L.CAPTAINS.players + '.'); return;
     }
     act(function () {
       return request('/rest/v1/players', 'POST', names.map(function (n) { return { tournament_id: S.tid, name: n }; }));
@@ -729,7 +829,7 @@
     var row = document.querySelector('[data-player="' + id + '"]');
     var name = row.querySelector('.pl-name').value.trim().replace(/\s+/g, ' ');
     var p = S.players.filter(function (x) { return x.id === id; })[0];
-    if (!name) { flash('A player needs a name.', true); render(); return; }
+    if (!name) { formError(row.querySelector('.pl-name'), 'A player needs a name.', row.querySelector('.hub-game-row')); return; }
     if (!p || name === p.name) return;
     var renames = [];
     if (p.team_id) {
@@ -889,7 +989,11 @@
       var n = parseInt(sel.value, 10);
       if (!n || picks[n]) ok = false; else picks[n] = sel.getAttribute('data-player');
     });
-    if (!ok || Object.keys(picks).length !== 4) { flash('Give each captain a different pick number from 1 to 4.', true); render(); return; }
+    if (!ok || Object.keys(picks).length !== 4) {
+      var caps = root.querySelectorAll('.cap-pick');
+      formError(caps[0], 'Give each captain a different pick number from 1 to 4.', caps[caps.length - 1].closest('.hub-entry-scores'));
+      return;
+    }
     act(function () {
       return rpc('start_draft', { p_tournament_id: S.tid, p_captains: [picks[1], picks[2], picks[3], picks[4]] });
     }, 'The draft has started. ' + playerName(picks[1]) + ' picks first.');
@@ -970,7 +1074,8 @@
           [1, 2, 3, 4].map(function (c) { return '<option value="' + c + '"' + (m.court === c ? ' selected' : '') + '>Court ' + c + '</option>'; }).join('') +
           '</select></label></div>';
       }
-      if (S.editId === m.id && S.effects && S.effects.id === m.id) html += effectsHtml();
+      if (S.editId === m.id && S.conflict && S.conflict.id === m.id) html += conflictHtml(gi);
+      else if (S.editId === m.id && S.effects && S.effects.id === m.id) html += effectsHtml();
       else if (S.editId === m.id && gi.ready) {
         var dr = S.draft && S.draft.id === m.id ? S.draft : { a: scored ? m.score_a : '', b: scored ? m.score_b : '', note: '', message: '' };
         html += '<div class="hub-entry"><div class="hub-entry-scores">' +
@@ -989,6 +1094,33 @@
 
   // ---- Swiss rounds
 
+  // The first round that no longer fits the standings because a result was
+  // corrected after it was drawn, or 0.
+  function swissStale() {
+    var sw = D.swiss;
+    if (S.tournament.pools_finalized) return 0;
+    var settled = sw.finished && D.seeds && (D.seeds.ready || D.seeds.blockers.some(function (b) { return b.type === 'swiss-tie'; }));
+    return settled ? 0 : sw.staleRound;
+  }
+
+  function staleRounds(stale) {
+    var last = D.swiss.currentRound;
+    return stale === last ? 'round ' + stale : 'rounds ' + stale + (last === stale + 1 ? ' and ' : ' to ') + last;
+  }
+
+  // Says which rounds to delete and draw again. Shown on every tab where the
+  // host would look for what's wrong; withLink adds the way to the button.
+  function swissStaleNotice(withLink) {
+    var stale = swissStale();
+    if (!stale) return '';
+    var sw = D.swiss;
+    var from = staleRounds(stale);
+    return '<div class="hub-notice is-error"><span>Round ' + stale + ' was drawn before an earlier result was corrected, so some of its games no longer fit the standings. ' +
+      (sw.stuck || sw.finished ? 'The Swiss rounds can\u2019t finish like this: delete ' + from + ' and draw again.'
+        : 'Delete ' + from + ' and draw again. If you keep going, the Swiss rounds may not be able to finish.') + '</span>' +
+      (withLink ? '<span><button type="button" data-act="view" data-view="teams">Go to Teams &amp; rounds</button></span>' : '') + '</div>';
+  }
+
   function swissRoundsPanel() {
     var t = S.tournament;
     var sw = D.swiss;
@@ -1002,15 +1134,11 @@
       html += '<p>Round ' + r.round + ': ' + done + ' of ' + r.games.length + ' games scored.</p>';
     });
     if (t.pools_finalized) return html + '<p>The Swiss rounds are finalized and the brackets are live.</p></div>';
-    // A result was corrected after a later round was drawn from it.
-    var settled = sw.finished && D.seeds && (D.seeds.ready || D.seeds.blockers.some(function (b) { return b.type === 'swiss-tie'; }));
-    var stale = settled ? 0 : sw.staleRound;
+    var stale = swissStale();
     if (stale) {
-      var from = stale === sw.currentRound ? 'round ' + stale : 'rounds ' + stale + ' to ' + sw.currentRound;
+      var from = staleRounds(stale);
       var lost = sw.games.filter(function (m) { return m.swiss_round >= stale && hasScore(m); }).length;
-      html += '<div class="hub-notice is-error"><span>Round ' + stale + ' was drawn before an earlier result was corrected, so some of its games no longer fit the standings. ' +
-        (sw.stuck || sw.finished ? 'The Swiss rounds can\u2019t finish like this: delete ' + from + ' and draw again.'
-          : 'Delete ' + from + ' and draw again. If you keep going, the Swiss rounds may not be able to finish.') + '</span></div>' +
+      html += swissStaleNotice(false) +
         confirmOr('swiss-redo', 'Delete ' + from, 'This deletes ' + from + (lost ? ' and ' + lost + ' score' + (lost === 1 ? '' : 's') + ' entered there' : '') + '.');
     }
     if (sw.stuck || (stale && sw.finished)) {
@@ -1079,6 +1207,7 @@
       return html + '<p>The Swiss rounds are finalized and the brackets are live.</p>' +
         confirmOr('reopen', 'Reopen the Swiss rounds', 'This removes the brackets so Swiss scores can be changed. Any bracket scores entered will be lost.') + '</div>';
     }
+    if (swissStale()) return html + swissStaleNotice(true) + '</div>';
     if (!sw.finished) {
       return html + '<p class="hub-muted">Not ready yet: every team needs 3 wins or 3 losses, and every game a score' +
         (sw.currentRound ? ' (now on round ' + sw.currentRound + ')' : '') + '.</p></div>';
@@ -1124,7 +1253,7 @@
       '<p>These teams are still tied after every rule. Number them 1 to ' + teamIds.length + ' (1 ranks highest).</p>';
     teamIds.forEach(function (id) {
       html += '<div class="hub-entry-scores"><label style="flex:3">' + esc(teamName(id)) + '</label>' +
-        '<input class="tie-order" data-team="' + esc(id) + '" type="text" inputmode="numeric" style="flex:1" aria-label="Order for ' + esc(teamName(id)) + '"></div>';
+        '<input class="tie-order" data-team="' + esc(id) + '" type="text" inputmode="numeric" placeholder="1\u2013' + teamIds.length + '" aria-label="Order for ' + esc(teamName(id)) + '"></div>';
     });
     return html + '<button type="button" class="hub-primary" data-act="tie-save">Save decision</button></div>';
   }
@@ -1221,14 +1350,15 @@
 
   function render() {
     if (!root) return;
+    showFlash();
     if (S.booting) { root.innerHTML = '<p>Loading...</p>'; return; }
     if (!S.session) {
-      root.innerHTML = (S.flash ? flashHtml() : '') + loginView();
+      root.innerHTML = loginView();
       return;
     }
     if (S.unreachable) { root.innerHTML = unreachableView(); return; }
     derive();
-    var html = topBar() + (S.flash ? flashHtml() : '') + tabs();
+    var html = topBar() + tabs();
     if (S.view === 'overview') html += overviewView();
     else if (S.view === 'teams') html += teamsView();
     else if (S.view === 'games') html += gamesView();
@@ -1254,9 +1384,33 @@
     });
   }
 
-  function flashHtml() {
-    return '<div class="hub-notice' + (S.flash.error ? ' is-error' : '') + '"><span>' + esc(S.flash.text) + '</span>' +
-      '<button type="button" data-act="dismiss">OK</button></div>';
+  // The message shows at the bottom of the screen, wherever the host has
+  // scrolled to. It sits outside #admin, whose transform would pin it to the
+  // page instead, and outside the redraws, so a redraw doesn't repeat it.
+  var toast = null;
+  var toastFor = null; // the S.flash it is showing
+  var toastTimer = null;
+  function showFlash() {
+    if (!toast) {
+      toast = document.createElement('div');
+      toast.className = 'adm-toast';
+      toast.setAttribute('role', 'status');
+      toast.addEventListener('click', onClick);
+      document.body.appendChild(toast);
+    }
+    if (S.flash === toastFor) return;
+    toastFor = S.flash;
+    clearTimeout(toastTimer);
+    toast.classList.toggle('is-on', !!S.flash);
+    if (!S.flash) { toast.textContent = ''; return; }
+    toast.classList.toggle('is-error', S.flash.error);
+    toast.innerHTML = '<span>' + esc(S.flash.text) + '</span><button type="button" data-act="dismiss">OK</button>';
+    var mine = S.flash;
+    if (!mine.stay) {
+      toastTimer = setTimeout(function () {
+        if (S.flash === mine) { S.flash = null; showFlash(); }
+      }, 5000 + mine.text.length * 40); // longer messages stay longer
+    }
   }
 
   // ---------------------------------------------------------------- actions
@@ -1266,7 +1420,7 @@
   function login() {
     var email = val('adm-email').trim();
     var pass = val('adm-pass');
-    if (!email || !pass) { flash('Enter your email and password.', true); render(); return; }
+    if (!email || !pass) { formError($(email ? 'adm-pass' : 'adm-email'), 'Enter your email and password.', $('adm-pass')); return; }
     if (pressed && pressed.isConnected) { pressed.disabled = true; pressed.textContent = 'Signing in\u2026'; }
     authToken('password', { email: email, password: pass }).then(function (j) {
       storeSession(j);
@@ -1309,8 +1463,9 @@
     var pool = poolEl && poolEl.value ? poolEl.value : null;
     var slot = slotEl && slotEl.value ? parseInt(slotEl.value, 10) : null;
     var name = row.querySelector('.tm-name').value.trim();
-    if (!name) { flash('A team needs a name.', true); render(); return; }
-    if ((pool === null) !== (slot === null)) { flash('Choose both a pool and a slot, or neither.', true); render(); return; }
+    var line = row.querySelector('.hub-game-row');
+    if (!name) { formError(row.querySelector('.tm-name'), 'A team needs a name.', line); return; }
+    if ((pool === null) !== (slot === null)) { formError(pool ? slotEl : poolEl, 'Choose both a pool and a slot, or neither.', line); return; }
     act(function () {
       return request('/rest/v1/teams?id=eq.' + id, 'PATCH', { name: name, pool: pool, slot: slot });
     }, 'Team saved.');
@@ -1320,8 +1475,10 @@
     var name = val('add-name').trim();
     var pool = val('add-pool') || null;
     var slot = val('add-slot') ? parseInt(val('add-slot'), 10) : null;
-    if (!name) { flash('A team needs a name.', true); render(); return; }
-    if ((pool === null) !== (slot === null)) { flash('Choose both a pool and a slot, or neither.', true); render(); return; }
+    if (!name) { formError($('add-name'), 'A team needs a name.'); return; }
+    if ((pool === null) !== (slot === null)) {
+      formError($(pool ? 'add-slot' : 'add-pool'), 'Choose both a pool and a slot, or neither.', $('add-pool').closest('.hub-entry-scores')); return;
+    }
     act(function () {
       return request('/rest/v1/teams', 'POST', { tournament_id: S.tid, name: name, pool: pool, slot: slot });
     }, 'Team added.');
@@ -1457,18 +1614,83 @@
     var note = val('gm-note').trim() || null;
     // Kept until it's saved, so going back or a failed save doesn't lose it.
     S.draft = clear ? null : { id: id, a: a, b: b, note: note || '', message: '' };
-    var fx = scoreEffects(m, a, b);
-    if (fx.moved.length || fx.drawn) {
-      S.effects = { id: id, a: a, b: b, note: note, moved: fx.moved, drawn: fx.drawn };
+    checkThenSend(id, a, b, note, '');
+  }
+
+  function scoreOf(m) { return { a: hasScore(m) ? m.score_a : null, b: hasScore(m) ? m.score_b : null }; }
+
+  // Before a score is saved, get the games as they are now: a player may have
+  // entered one since this page loaded. Asks first if this game's score isn't
+  // the one the host saw on opening it, or if later games would change teams.
+  // `agreed` is the list of later games the host has already said yes to.
+  function checkThenSend(id, a, b, note, agreed) {
+    if (S.busy) return;
+    S.busy = true;
+    S.flash = null;
+    showFlash();
+    showBusy();
+    var ask = function (m) {
+      // The host may have looked at another tab meanwhile.
+      S.view = 'games';
+      S.gameFilter = m.stage === 'pool' ? m.pool : m.stage === 'swiss' ? 'R' + m.swiss_round : m.stage;
+      S.editId = id;
       render();
-      return;
-    }
-    sendGame(id, a, b, note);
+    };
+    request('/rest/v1/matches?tournament_id=eq.' + S.tid + '&select=*').then(function (rows) {
+      S.matches = rows;
+      return null;
+    }, function (e) { return e; }).then(function (err) {
+      S.busy = false;
+      if (!S.session) { flash(friendly(err), true); render(); return; }
+      derive();
+      var m = D.matchById[id];
+      if (err) {
+        if (a === null) flash('Not cleared. ' + friendly(err), true);
+        else S.draft = { id: id, a: a, b: b, note: note || '', message: 'Not saved. ' + friendly(err) };
+        S.effects = null;
+        S.conflict = null;
+        ask(m);
+        return;
+      }
+      if (!m) { S.editId = null; flash('That game no longer exists, so nothing was saved.', true); render(); return; }
+      var now = scoreOf(m);
+      if (S.seen && S.seen.id === id && (now.a !== S.seen.a || now.b !== S.seen.b)) {
+        if (now.a === a && now.b === b) {
+          S.editId = null; S.draft = null; S.effects = null;
+          flash(a === null ? 'That score is already cleared.' : 'That score is already saved.', false);
+          render();
+          return;
+        }
+        S.effects = null;
+        S.conflict = { id: id, a: a, b: b, note: note, now: now };
+        ask(m);
+        return;
+      }
+      var fx = scoreEffects(m, a, b);
+      if ((fx.moved.length || fx.drawn) && JSON.stringify(fx) !== agreed) {
+        S.effects = { id: id, a: a, b: b, note: note, moved: fx.moved, drawn: fx.drawn };
+        ask(m);
+        return;
+      }
+      sendGame(id, a, b, note);
+    });
+  }
+
+  function conflictHtml(gi) {
+    var c = S.conflict;
+    var score = function (x) { return '<b>' + esc(gi.a) + ' ' + x.a + ', ' + esc(gi.b) + ' ' + x.b + '</b>'; };
+    var dash = function (x) { return x.a + '\u2013' + x.b; };
+    return '<div class="hub-notice is-error adm-effects" role="alert"><div><p>' +
+      (c.now.a === null ? 'This score was cleared after you opened the game.' : 'A newer score came in after you opened this game: ' + score(c.now) + '.') + '</p><p>' +
+      (c.a === null ? 'You were clearing the score.' : 'You typed ' + score(c) + '.') + '</p></div>' +
+      '<span><button type="button" class="hub-primary" data-act="conflict-save">' + (c.a === null ? 'Clear it anyway' : 'Save ' + dash(c)) + '</button> ' +
+      '<button type="button" data-act="conflict-keep">' + (c.now.a === null ? 'Leave it blank' : 'Keep ' + dash(c.now)) + '</button></span></div>';
   }
 
   function sendGame(id, a, b, note) {
     if (S.busy) return;
     S.effects = null;
+    S.conflict = null;
     var before = S.updatedAt;
     act(function () {
       return rpc('admin_set_score', { p_match_id: id, p_score_a: a, p_score_b: b, p_forfeit: false, p_note: note });
@@ -1498,7 +1720,10 @@
     var nums = inputs.map(function (i) { return intOrNull(i.value); });
     var seen = {};
     var ok = nums.every(function (n) { if (n === null || n < 1 || n > ids.length || seen[n]) return false; seen[n] = true; return true; });
-    if (!ok) { flash('Give each team a different number from 1 to ' + ids.length + '.', true); render(); return; }
+    if (!ok) {
+      formError(inputs[0], 'Give each team a different number from 1 to ' + ids.length + '.', inputs[inputs.length - 1].closest('.hub-entry-scores'));
+      return;
+    }
     var rows = inputs.map(function (inp, i) {
       return { tournament_id: S.tid, scope: scope, team_id: inp.getAttribute('data-team'), order_no: nums[i] };
     });
@@ -1510,7 +1735,7 @@
 
   function onClick(ev) {
     var btn = ev.target.closest ? ev.target.closest('[data-act]') : null;
-    if (!btn || !root.contains(btn)) return;
+    if (!btn || !(root.contains(btn) || (toast && toast.contains(btn)))) return;
     var a = btn.getAttribute('data-act');
     var id = btn.getAttribute('data-id');
     var tid = S.tid;
@@ -1521,7 +1746,7 @@
       case 'retry': retryOpen(); break;
       case 'login': login(); break;
       case 'logout': signOut(); S.flash = null; render(); break;
-      case 'dismiss': S.flash = null; render(); break;
+      case 'dismiss': S.flash = null; showFlash(); break;
       case 'view': S.view = btn.getAttribute('data-view'); S.editId = null; S.confirm = null; S.flash = null; render(); reload(); break;
       case 'game-filter': S.gameFilter = btn.getAttribute('data-filter'); S.editId = null; render(); reload(); break;
       case 'refresh': S.flash = null; S.editId = null; S.confirm = null; reload(); break;
@@ -1552,8 +1777,8 @@
       case 'save-settings': {
         var name = val('set-name').trim();
         var date = val('set-date').trim();
-        if (!name) { flash('The tournament needs a name.', true); render(); break; }
-        if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) { flash('Use the date format YYYY-MM-DD, or leave it blank.', true); render(); break; }
+        if (!name) { formError($('set-name'), 'The tournament needs a name.'); break; }
+        if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) { formError($('set-date'), 'Use the date format YYYY-MM-DD, or leave it blank.'); break; }
         act(function () {
           return request('/rest/v1/tournaments?id=eq.' + tid, 'PATCH', {
             name: name, event_date: date || null, status: val('set-status')
@@ -1563,7 +1788,7 @@
       }
       case 'set-code': {
         var code = val('set-code');
-        if (code.trim().length < 6) { flash('The event code must be at least 6 characters.', true); render(); break; }
+        if (code.trim().length < 6) { formError($('set-code'), 'The event code must be at least 6 characters.'); break; }
         act(function () {
           return rpc('set_event_code', { p_tournament_id: tid, p_code: code }).then(function (r) { S.qrCode = code.trim(); return r; });
         }, 'Event code updated. A new player QR code is below.');
@@ -1571,13 +1796,13 @@
       }
       case 'new-tournament': {
         var nn = val('new-name').trim();
-        if (!nn) { flash('Give the tournament a name.', true); render(); break; }
+        if (!nn) { formError($('new-name'), 'Give the tournament a name.'); break; }
         var withTeams = isOn('new-test-teams');
         var fmt = ['swiss', 'captains'].indexOf(val('new-format')) >= 0 ? val('new-format') : 'pools';
         var newPlayers = fmt === 'captains' ? parseNames(val('new-players')) : [];
         if (withTeams && fmt === 'captains') newPlayers = testPlayerNames();
         var newCode = val('new-code').trim();
-        if (newCode && newCode.length < 6) { flash('The event code must be at least 6 characters.', true); render(); break; }
+        if (newCode && newCode.length < 6) { formError($('new-code'), 'The event code must be at least 6 characters.'); break; }
         act(function () {
           var body = { name: nn, status: 'setup' };
           if (fmt !== 'pools') body.format = fmt; // pools is the database default
@@ -1672,15 +1897,31 @@
         act(function () { return request('/rest/v1/matches?tournament_id=eq.' + tid + '&stage=eq.pool', 'DELETE'); }, 'Schedule deleted.');
         break;
 
-      case 'game-edit': S.editId = id; S.effects = null; S.draft = null; render(); break;
+      case 'game-edit':
+        S.editId = id; S.effects = null; S.conflict = null; S.draft = null;
+        S.seen = Object.assign({ id: id }, scoreOf(D.matchById[id]));
+        render();
+        break;
       case 'game-cancel': S.editId = null; S.effects = null; S.draft = null; render(); break;
-      case 'effects-save': sendGame(S.effects.id, S.effects.a, S.effects.b, S.effects.note); break;
+      case 'effects-save': {
+        var fx = S.effects;
+        checkThenSend(fx.id, fx.a, fx.b, fx.note, JSON.stringify({ moved: fx.moved, drawn: fx.drawn }));
+        break;
+      }
+      case 'conflict-save': {
+        var c = S.conflict;
+        S.seen = { id: c.id, a: c.now.a, b: c.now.b }; // seen now
+        S.conflict = null;
+        checkThenSend(c.id, c.a, c.b, c.note, '');
+        break;
+      }
+      case 'conflict-keep': S.conflict = null; S.editId = null; S.draft = null; render(); break;
       case 'effects-cancel': S.effects = null; render(); break;
       case 'game-save': saveGame(id, false); break;
       case 'game-clear': saveGame(id, true); break;
       case 'qr-make': {
         var qc = val('qr-code').trim();
-        if (!qc) { flash('Type the current event code first.', true); render(); break; }
+        if (!qc) { formError($('qr-code'), 'Type the current event code first.'); break; }
         S.qrCode = qc;
         render();
         break;
@@ -1688,7 +1929,7 @@
       case 'qr-print': printQr(); break;
       case 'qr-copy':
         if (navigator.clipboard) {
-          navigator.clipboard.writeText(playerLink(S.qrCode)).then(function () { flash('Link copied.', false); render(); });
+          navigator.clipboard.writeText(playerLink(S.qrCode)).then(function () { flash('Link copied.', false); showFlash(); });
         }
         break;
 
@@ -1724,8 +1965,7 @@
       return;
     }
     if (ev.target.id === 'new-format') {
-      var wrap = $('new-players-wrap');
-      if (wrap) wrap.hidden = ev.target.value !== 'captains';
+      showPlayersBox();
       return;
     }
     if (ev.target.id === 'adm-tournament') {
@@ -1747,6 +1987,9 @@
     root.addEventListener('click', onClick);
     root.addEventListener('change', onChange);
     root.addEventListener('keydown', onKeydown);
+    root.addEventListener('input', clearFormError);
+    setInterval(checkForNews, CHECK_MS);
+    document.addEventListener('visibilitychange', checkForNews);
     window.addEventListener('online', function () { pressed = null; retryOpen(); });
     var saved = null;
     try { saved = JSON.parse(ssGet(SESSION_KEY) || 'null'); } catch (e) { saved = null; }
